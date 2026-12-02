@@ -891,3 +891,89 @@ describe('panel resize', () => {
     expect(parts(w).root.style.getPropertyValue('--cb-panel-width')).toBe('');
   });
 });
+
+describe('moving the launcher', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    document.body.innerHTML = '';
+  });
+
+  const rightConfig = () => config({ theme: { ...config().theme, position: 'bottom-right' } });
+  const parts = (w: ChatWidget) => {
+    const s = w.host.shadowRoot!;
+    return {
+      root: s.querySelector('.cb-root') as HTMLElement,
+      launcher: s.querySelector('.cb-launcher') as HTMLButtonElement,
+    };
+  };
+  const pointer = (target: HTMLElement, type: string, x: number, y: number) =>
+    target.dispatchEvent(
+      new PointerEvent(type, { clientX: x, clientY: y, button: 0, pointerId: 7, bubbles: true }),
+    );
+  /** Drags from (0, 0); the test DOM has no layout, so the launcher box sits at the origin. */
+  const drag = (target: HTMLElement, x: number, y: number) => {
+    pointer(target, 'pointerdown', 0, 0);
+    pointer(target, 'pointermove', x / 2, y / 2);
+    pointer(target, 'pointermove', x, y);
+    pointer(target, 'pointerup', x, y);
+    target.click(); // the click a browser fires after the pointerup
+  };
+
+  it('snaps to the nearest corner on release, without opening the chat, and remembers it', () => {
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    const { root, launcher } = parts(w);
+    drag(launcher, 100, 100);
+    expect(root.dataset.position).toBe('top-left');
+    expect(w.opened).toBe(false);
+    expect(root.style.transform).toBe('');
+    expect(root.hasAttribute('data-dragging')).toBe(false);
+
+    drag(launcher, window.innerWidth - 50, window.innerHeight - 50);
+    expect(root.dataset.position).toBe('bottom-right');
+    drag(launcher, window.innerWidth - 50, 40);
+    expect(root.dataset.position).toBe('top-right');
+
+    document.body.innerHTML = '';
+    const again = new ChatWidget('https://x/api', rightConfig()).mount();
+    expect(parts(again).root.dataset.position).toBe('top-right');
+  });
+
+  it('still opens on a plain click or a tiny wobble', () => {
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    const { root, launcher } = parts(w);
+    pointer(launcher, 'pointerdown', 0, 0);
+    pointer(launcher, 'pointermove', 3, 2);
+    pointer(launcher, 'pointerup', 3, 2);
+    launcher.click();
+    expect(w.opened).toBe(true);
+    expect(root.dataset.position).toBe('bottom-right');
+  });
+
+  it('moves between corners with Alt + arrow keys', () => {
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    const { root, launcher } = parts(w);
+    const key = (k: string, altKey = true) =>
+      launcher.dispatchEvent(new KeyboardEvent('keydown', { key: k, altKey, bubbles: true }));
+    key('ArrowUp');
+    expect(root.dataset.position).toBe('top-right');
+    key('ArrowLeft');
+    expect(root.dataset.position).toBe('top-left');
+    key('ArrowDown', false); // without Alt: nothing
+    expect(root.dataset.position).toBe('top-left');
+  });
+
+  it('ignores a saved corner when there is no launcher, or an invalid one', () => {
+    localStorage.setItem('chatbot-widget:v1:https://x/api:corner', 'top-left');
+    const hidden = new ChatWidget(
+      'https://x/api',
+      config({ launcher: { iconUrl: null, text: null, size: 56, hidden: true } }),
+    ).mount();
+    expect(parts(hidden).root.dataset.position).toBe('bottom-left');
+
+    document.body.innerHTML = '';
+    localStorage.setItem('chatbot-widget:v1:https://x/api:corner', 'middle');
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    expect(parts(w).root.dataset.position).toBe('bottom-right');
+  });
+});

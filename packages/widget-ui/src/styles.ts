@@ -96,7 +96,11 @@ export const STYLES = `
   color: var(--cb-text);
   -webkit-font-smoothing: antialiased;
 }
-.cb-root[data-position="bottom-left"] { right: auto; left: 20px; }
+/* Corners: the server config picks a bottom one; the visitor can drag the launcher to any of four. */
+.cb-root[data-position$="left"] { right: auto; left: 20px; }
+.cb-root[data-position^="top"] { bottom: auto; top: 20px; }
+/* Dropped launcher: springs into its corner (the start offset is set from JS). */
+.cb-root[data-snapping] { transition: transform .5s cubic-bezier(.34, 1.4, .64, 1); }
 /* Light brand colours (dark text on the gradient): stronger white glass so cards stand out. */
 .cb-root[data-fill-tone="light"] {
   --cb-glass: rgba(255, 255, 255, 0.34);
@@ -142,8 +146,16 @@ svg { display: block; }
   opacity: 0; transform: scale(.4) rotate(-90deg); visibility: hidden; pointer-events: none;
   transition: transform .24s cubic-bezier(.4, 0, 1, 1), opacity .18s ease-in, visibility 0s linear .24s;
 }
-/* A text pill would look odd spinning: it shrinks and sinks instead. */
+/* A text pill would look odd spinning: it shrinks and sinks (or rises, in a top corner) instead. */
 .cb-root[data-open] .cb-launcher.cb-launcher-pill { transform: scale(.6) translateY(12px); }
+.cb-root[data-open][data-position^="top"] .cb-launcher.cb-launcher-pill { transform: scale(.6) translateY(-12px); }
+/* Dragging: the launcher lifts off the page. touch-action lets a finger drag it instead of scrolling. */
+.cb-root:not([data-launcher="hidden"]) .cb-launcher { touch-action: none; }
+.cb-root[data-dragging] .cb-launcher {
+  cursor: grabbing; transform: scale(1.08);
+  box-shadow: 0 16px 36px -8px color-mix(in srgb, var(--cb-primary) 60%, transparent);
+}
+.cb-root[data-dragging] { -webkit-user-select: none; user-select: none; }
 .cb-launcher svg { width: calc(var(--cb-launcher-size) * .42); height: calc(var(--cb-launcher-size) * .42); }
 .cb-launcher-icon { display: grid; place-items: center; }
 /* Custom icon image, scaled to fit inside the button. */
@@ -181,7 +193,8 @@ img.cb-avatar { background: none; }
   border-radius: min(var(--cb-radius), 16px); padding: 12px 36px 12px 12px; box-shadow: var(--cb-shadow);
   text-align: left; animation: cb-pop .2s ease-out;
 }
-.cb-root[data-position="bottom-left"] .cb-greeting { right: auto; left: 0; }
+.cb-root[data-position$="left"] .cb-greeting { right: auto; left: 0; }
+.cb-root[data-position^="top"] .cb-greeting { bottom: auto; top: var(--cb-launcher-gap); }
 .cb-greeting-text { font-size: 14px; align-self: center; }
 .cb-greeting-close {
   position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%;
@@ -202,8 +215,12 @@ img.cb-avatar { background: none; }
   animation: cb-panel-in .28s cubic-bezier(.2, .8, .2, 1);
 }
 .cb-root[data-position="bottom-left"] .cb-panel { transform-origin: bottom left; }
+/* Top corners: the panel opens downwards from the launcher. */
+.cb-root[data-position^="top"] .cb-panel { bottom: auto; top: var(--cb-launcher-gap); animation-name: cb-panel-in-top; }
+.cb-root[data-position="top-right"] .cb-panel { transform-origin: top right; }
+.cb-root[data-position="top-left"] .cb-panel { transform-origin: top left; }
 .cb-panel[data-view="home"] { background: var(--cb-hero); border-color: transparent; }
-.cb-root[data-position="bottom-left"] .cb-panel { right: auto; left: 0; }
+.cb-root[data-position$="left"] .cb-panel { right: auto; left: 0; }
 .cb-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* ---------- Resize handle: the panel's inner edge (left, or right when the widget sits bottom-left) ---------- */
@@ -211,14 +228,14 @@ img.cb-avatar { background: none; }
   position: absolute; top: 0; bottom: 0; left: 0; width: 8px; z-index: 3;
   cursor: ew-resize; touch-action: none;
 }
-.cb-root[data-position="bottom-left"] .cb-resize { left: auto; right: 0; }
+.cb-root[data-position$="left"] .cb-resize { left: auto; right: 0; }
 /* A grip line that shows on hover, focus and while dragging. */
 .cb-resize::after {
   content: ""; position: absolute; top: 50%; left: 2px; width: 4px; height: 48px;
   transform: translateY(-50%); border-radius: 999px;
   background: var(--cb-muted); opacity: 0; transition: opacity .15s ease;
 }
-.cb-root[data-position="bottom-left"] .cb-resize::after { left: auto; right: 2px; }
+.cb-root[data-position$="left"] .cb-resize::after { left: auto; right: 2px; }
 .cb-resize:hover::after, .cb-root[data-resizing] .cb-resize::after { opacity: .6; }
 .cb-resize:focus-visible { outline: none; }
 .cb-resize:focus-visible::after { opacity: 1; background: var(--cb-focus); }
@@ -419,6 +436,7 @@ button.cb-recent:hover { background: color-mix(in srgb, #ffffff 18%, transparent
 
 @keyframes cb-pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes cb-panel-in { from { opacity: 0; transform: translateY(16px) scale(.92); } to { opacity: 1; transform: none; } }
+@keyframes cb-panel-in-top { from { opacity: 0; transform: translateY(-16px) scale(.92); } to { opacity: 1; transform: none; } }
 @keyframes cb-blink { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
 .cb-view-enter { animation: cb-view .2s ease-out; }
 @keyframes cb-view { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -442,7 +460,7 @@ button.cb-recent:hover { background: color-mix(in srgb, #ffffff 18%, transparent
   .cb-panel, .cb-greeting, .cb-enter, .cb-reveal, .cb-view-enter { animation: none; }
   .cb-caret { animation: none; }
   .cb-launcher, .cb-root[data-open] .cb-launcher, .cb-send, .cb-start { transition: none; }
-  .cb-resize::after { transition: none; }
+  .cb-resize::after, .cb-root[data-snapping] { transition: none; }
 }
 /* Short windows: a more compact home screen so the cards fit. */
 @media (max-height: 760px) {
@@ -461,7 +479,8 @@ button.cb-recent:hover { background: color-mix(in srgb, #ffffff 18%, transparent
 /* Phones: the open chat fills the screen; its own close button replaces the launcher. */
 @media (max-width: 480px) {
   .cb-root { bottom: 12px; right: 12px; }
-  .cb-root[data-position="bottom-left"] { left: 12px; }
+  .cb-root[data-position$="left"] { left: 12px; }
+  .cb-root[data-position^="top"] { top: 12px; }
   .cb-panel { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100dvh; border-radius: 0; border: 0; }
   .cb-resize { display: none; }
   .cb-root[data-open] .cb-launcher { display: none; }
