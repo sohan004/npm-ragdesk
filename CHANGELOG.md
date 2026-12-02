@@ -2,7 +2,7 @@
 
 All notable changes to `rag-ai-chatbot` are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.2.0 (2 December 2026)
 
 - Widget: the chat panel can be resized by dragging its inner edge (the left edge, or the right edge when the widget sits in a left corner). Width runs from 320 px to 720 px, always leaving 40 px free beside the panel. Double-click the edge to go back to the default 380 px. The handle is a focusable `separator`: arrow keys resize (Shift for bigger steps), Home and End go to the smallest and largest width, and Enter resets. The chosen width is kept in the visitor's `localStorage`. There is no handle on phones or in app mode, where the panel is full screen.
 - Widget: the launcher now hides while the chat is open, because the header already has a close button. It shrinks, turns and fades out, and springs back when the chat closes. Before, it turned into a close icon. A launcher with text shrinks and slides instead of turning. While hidden it cannot be clicked or focused and screen readers skip it. The panel takes the launcher's place at the bottom of the corner and grows out of that corner when it opens.
