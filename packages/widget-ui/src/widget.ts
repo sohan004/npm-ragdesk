@@ -79,6 +79,15 @@ const STORAGE_VERSION = 1;
 const MAX_STORED_MESSAGES = 50;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Panel width limits (px) for the resize handle. The default matches the CSS fallback. */
+const PANEL_DEFAULT_WIDTH = 380;
+const PANEL_MIN_WIDTH = 320;
+const PANEL_MAX_WIDTH = 720;
+/** Space kept free beside the panel (matches the CSS max-width). */
+const PANEL_EDGE_GAP = 40;
+/** Arrow-key step when resizing with the keyboard. */
+const PANEL_RESIZE_STEP = 20;
+
 const ICONS = {
   chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
   close:
@@ -124,6 +133,10 @@ export class ChatWidget {
   private lastTrigger: HTMLElement | null = null;
   private readonly greeting: HTMLDivElement;
   private readonly panel: HTMLDivElement;
+  /** Drag handle on the panel's inner edge (left for bottom-right, right for bottom-left). */
+  private readonly resizer: HTMLDivElement;
+  /** Width the visitor chose by resizing; null means the default width. */
+  private panelWidth: number | null = null;
   /** Home screen (null when the home screen is off). */
   private readonly homeView: HTMLDivElement | null = null;
   private readonly chatView: HTMLDivElement;
@@ -297,6 +310,16 @@ export class ChatWidget {
     }
     this.panel.dataset.view = 'chat';
 
+    this.resizer = el('div', 'cb-resize', {
+      role: 'separator',
+      'aria-orientation': 'vertical',
+      'aria-label': 'Resize chat',
+      title: 'Drag to resize, double-click to reset',
+      tabindex: '0',
+    });
+    this.panel.append(this.resizer);
+    this.initResize();
+
     const launcherCfg = config.launcher;
     this.root.style.setProperty(
       '--cb-launcher-size',
@@ -409,6 +432,9 @@ export class ChatWidget {
       );
     }
     this.restore();
+    const savedWidth = Number(local.get(`${this.storageKey}:width`));
+    if (Number.isFinite(savedWidth) && savedWidth > 0) this.setPanelWidth(savedWidth, false);
+    else this.updateResizerValues();
     // In app mode the chat is always open, and without raising the keyboard.
     if (this.appMode || session.get(`${this.storageKey}:open`) === '1') this.open(false);
     else this.scheduleGreeting();
@@ -617,6 +643,88 @@ export class ChatWidget {
 
   get greetingVisible(): boolean {
     return !this.greeting.hidden;
+  }
+
+  // ---------- Resize ----------
+  private maxPanelWidth(): number {
+    return Math.max(PANEL_MIN_WIDTH, Math.min(PANEL_MAX_WIDTH, window.innerWidth - PANEL_EDGE_GAP));
+  }
+
+  private currentPanelWidth(): number {
+    return this.panelWidth ?? PANEL_DEFAULT_WIDTH;
+  }
+
+  /** Sets the panel width (clamped to the limits); null goes back to the default. */
+  private setPanelWidth(width: number | null, save = true): void {
+    const key = `${this.storageKey}:width`;
+    if (width === null) {
+      this.panelWidth = null;
+      this.root.style.removeProperty('--cb-panel-width');
+      if (save) local.remove(key);
+    } else {
+      const clamped = Math.round(Math.max(PANEL_MIN_WIDTH, Math.min(this.maxPanelWidth(), width)));
+      this.panelWidth = clamped;
+      this.root.style.setProperty('--cb-panel-width', `${clamped}px`);
+      if (save) local.set(key, String(clamped));
+    }
+    this.updateResizerValues();
+  }
+
+  private updateResizerValues(): void {
+    this.resizer.setAttribute('aria-valuemin', String(PANEL_MIN_WIDTH));
+    this.resizer.setAttribute('aria-valuemax', String(this.maxPanelWidth()));
+    this.resizer.setAttribute('aria-valuenow', String(this.currentPanelWidth()));
+  }
+
+  /** Drag (mouse, pen or touch), arrow keys and double-click on the handle. */
+  private initResize(): void {
+    // The panel grows away from its anchored side: leftwards when it sits bottom-right.
+    const direction = () => (this.root.dataset.position === 'bottom-left' ? 1 : -1);
+    let startX = 0;
+    let startWidth = 0;
+    let dragging = false;
+
+    const end = (e: PointerEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      delete this.root.dataset.resizing;
+      if (this.resizer.hasPointerCapture?.(e.pointerId)) {
+        this.resizer.releasePointerCapture(e.pointerId);
+      }
+      if (this.panelWidth !== null) local.set(`${this.storageKey}:width`, String(this.panelWidth));
+    };
+
+    this.resizer.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      dragging = true;
+      startX = e.clientX;
+      startWidth = this.panel.getBoundingClientRect().width || this.currentPanelWidth();
+      this.root.dataset.resizing = '';
+      this.resizer.setPointerCapture?.(e.pointerId);
+    });
+    this.resizer.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      this.setPanelWidth(startWidth + direction() * (e.clientX - startX), false);
+    });
+    this.resizer.addEventListener('pointerup', end);
+    this.resizer.addEventListener('pointercancel', end);
+    this.resizer.addEventListener('lostpointercapture', end);
+
+    this.resizer.addEventListener('dblclick', () => this.setPanelWidth(null));
+    this.resizer.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? PANEL_RESIZE_STEP * 3 : PANEL_RESIZE_STEP;
+      const width = this.currentPanelWidth();
+      let next: number | null | undefined;
+      if (e.key === 'ArrowLeft') next = width - direction() * step;
+      else if (e.key === 'ArrowRight') next = width + direction() * step;
+      else if (e.key === 'Home') next = PANEL_MIN_WIDTH;
+      else if (e.key === 'End') next = this.maxPanelWidth();
+      else if (e.key === 'Enter') next = null;
+      else return;
+      e.preventDefault();
+      this.setPanelWidth(next);
+    });
   }
 
   // ---------- Open / close ----------

@@ -795,3 +795,84 @@ describe('custom launcher', () => {
     expect(document.activeElement).toBe(mine);
   });
 });
+
+describe('panel resize', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    document.body.innerHTML = '';
+  });
+
+  const rightConfig = () => config({ theme: { ...config().theme, position: 'bottom-right' } });
+  const parts = (w: ChatWidget) => {
+    const s = w.host.shadowRoot!;
+    return {
+      root: s.querySelector('.cb-root') as HTMLElement,
+      handle: s.querySelector('.cb-resize') as HTMLElement,
+    };
+  };
+  const drag = (handle: HTMLElement, from: number, to: number) => {
+    handle.dispatchEvent(
+      new PointerEvent('pointerdown', { clientX: from, button: 0, pointerId: 1, bubbles: true }),
+    );
+    handle.dispatchEvent(
+      new PointerEvent('pointermove', { clientX: to, pointerId: 1, bubbles: true }),
+    );
+    handle.dispatchEvent(
+      new PointerEvent('pointerup', { clientX: to, pointerId: 1, bubbles: true }),
+    );
+  };
+  const key = (handle: HTMLElement, k: string) =>
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+  it('widens the panel when the left edge is dragged left, and remembers the width', () => {
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    const { root, handle } = parts(w);
+    expect(handle.getAttribute('role')).toBe('separator');
+    expect(handle.getAttribute('aria-valuenow')).toBe('380');
+    drag(handle, 600, 500);
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe('480px');
+    expect(handle.getAttribute('aria-valuenow')).toBe('480');
+
+    document.body.innerHTML = '';
+    const again = new ChatWidget('https://x/api', rightConfig()).mount();
+    expect(parts(again).root.style.getPropertyValue('--cb-panel-width')).toBe('480px');
+  });
+
+  it('mirrors the direction for a bottom-left widget', () => {
+    const w = new ChatWidget('https://x/api', config()).mount(); // bottom-left
+    const { root, handle } = parts(w);
+    drag(handle, 400, 460);
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe('440px');
+  });
+
+  it('keeps the width within the limits', () => {
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    const { root, handle } = parts(w);
+    drag(handle, 600, 900);
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe('320px');
+    drag(handle, 900, -2000);
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe(
+      `${Math.min(720, window.innerWidth - 40)}px`,
+    );
+  });
+
+  it('resizes with the keyboard and resets on double-click', () => {
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    const { root, handle } = parts(w);
+    key(handle, 'ArrowLeft');
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe('400px');
+    key(handle, 'Home');
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe('320px');
+    handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe('');
+    expect(handle.getAttribute('aria-valuenow')).toBe('380');
+    expect(localStorage.getItem('chatbot-widget:v1:https://x/api:width')).toBeNull();
+  });
+
+  it('ignores a corrupt saved width', () => {
+    localStorage.setItem('chatbot-widget:v1:https://x/api:width', 'abc');
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    expect(parts(w).root.style.getPropertyValue('--cb-panel-width')).toBe('');
+  });
+});

@@ -179,7 +179,8 @@ img.cb-avatar { background: none; }
 /* ---------- Panel ---------- */
 .cb-panel {
   position: absolute; bottom: var(--cb-launcher-gap); right: 0;
-  width: 380px; height: min(640px, calc(100vh - 110px));
+  /* --cb-panel-width is set when the visitor drags the resize handle. */
+  width: var(--cb-panel-width, 380px); max-width: calc(100vw - 40px); height: min(640px, calc(100vh - 110px));
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--cb-bg); border: 1px solid var(--cb-panel-border);
   border-radius: var(--cb-radius); box-shadow: var(--cb-shadow);
@@ -188,6 +189,26 @@ img.cb-avatar { background: none; }
 .cb-panel[data-view="home"] { background: var(--cb-hero); border-color: transparent; }
 .cb-root[data-position="bottom-left"] .cb-panel { right: auto; left: 0; }
 .cb-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* ---------- Resize handle: the panel's inner edge (left, or right when the widget sits bottom-left) ---------- */
+.cb-resize {
+  position: absolute; top: 0; bottom: 0; left: 0; width: 8px; z-index: 3;
+  cursor: ew-resize; touch-action: none;
+}
+.cb-root[data-position="bottom-left"] .cb-resize { left: auto; right: 0; }
+/* A grip line that shows on hover, focus and while dragging. */
+.cb-resize::after {
+  content: ""; position: absolute; top: 50%; left: 2px; width: 4px; height: 48px;
+  transform: translateY(-50%); border-radius: 999px;
+  background: var(--cb-muted); opacity: 0; transition: opacity .15s ease;
+}
+.cb-root[data-position="bottom-left"] .cb-resize::after { left: auto; right: 2px; }
+.cb-resize:hover::after, .cb-root[data-resizing] .cb-resize::after { opacity: .6; }
+.cb-resize:focus-visible { outline: none; }
+.cb-resize:focus-visible::after { opacity: 1; background: var(--cb-focus); }
+/* While dragging: no text selection, no pop animation, and the resize cursor everywhere in the widget. */
+.cb-root[data-resizing] { -webkit-user-select: none; user-select: none; }
+.cb-root[data-resizing] * { cursor: ew-resize !important; }
 
 /* ---------- Home screen ---------- */
 .cb-home { position: relative; overflow-y: auto; overscroll-behavior: contain; color: var(--cb-on-hero); }
@@ -404,6 +425,7 @@ button.cb-recent:hover { background: color-mix(in srgb, #ffffff 18%, transparent
   .cb-panel, .cb-greeting, .cb-enter, .cb-reveal, .cb-view-enter { animation: none; }
   .cb-caret { animation: none; }
   .cb-launcher, .cb-send, .cb-start { transition: none; }
+  .cb-resize::after { transition: none; }
 }
 /* Short windows: a more compact home screen so the cards fit. */
 @media (max-height: 760px) {
@@ -413,7 +435,8 @@ button.cb-recent:hover { background: color-mix(in srgb, #ffffff 18%, transparent
 }
 /* App mode (a mobile app's WebView): always full screen, whatever the width, clear of the notch and home bar. */
 .cb-root[data-mode="app"] .cb-greeting, .cb-root[data-mode="app"] .cb-launcher { display: none; }
-.cb-root[data-mode="app"] .cb-panel { position: fixed; inset: 0; width: 100vw; height: 100dvh; border-radius: 0; border: 0; animation: none; }
+.cb-root[data-mode="app"] .cb-panel { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100dvh; border-radius: 0; border: 0; animation: none; }
+.cb-root[data-mode="app"] .cb-resize { display: none; }
 .cb-root[data-mode="app"] .cb-header { padding-top: calc(12px + env(safe-area-inset-top, 0px)); }
 .cb-root[data-mode="app"] .cb-home-top { padding-top: calc(20px + env(safe-area-inset-top, 0px)); }
 .cb-root[data-mode="app"] .cb-composer { padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
@@ -422,7 +445,8 @@ button.cb-recent:hover { background: color-mix(in srgb, #ffffff 18%, transparent
 @media (max-width: 480px) {
   .cb-root { bottom: 12px; right: 12px; }
   .cb-root[data-position="bottom-left"] { left: 12px; }
-  .cb-panel { position: fixed; inset: 0; width: 100vw; height: 100dvh; border-radius: 0; border: 0; }
+  .cb-panel { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100dvh; border-radius: 0; border: 0; }
+  .cb-resize { display: none; }
   .cb-root[data-open] .cb-launcher { display: none; }
   .cb-home-title { font-size: 26px; }
 }
