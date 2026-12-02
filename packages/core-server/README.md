@@ -700,7 +700,7 @@ Paths are relative to where the middleware is mounted, with `apiBasePath` (defau
 | GET | `/api/docs` | admin | `{ documents: [{ docId, fileName, chunkCount, createdAt }] }` |
 | POST | `/api/docs/upload` | admin | `multipart/form-data` with one `file` field. |
 | DELETE | `/api/docs/:docId` | admin | Deletes all chunks of a document. |
-| POST | `/api/admin/chat` | admin | Same as `/api/chat`, with full citations (score and excerpt). |
+| POST | `/api/admin/chat` | admin | Same as `/api/chat`, with full citations (`score` and `snippet`). |
 
 Admin requests need credentials (`Authorization: Basic …` or your `authorize` hook) and, for `POST`/`DELETE`, the header `X-Chatbot-Request: 1`.
 
@@ -712,7 +712,7 @@ Admin requests need credentials (`Authorization: Basic …` or your `authorize` 
 
 `history` is optional. Send at most `limits.maxHistoryMessages` turns (the widget reads it from `/api/config`); the server uses only the last `security.maxHistoryMessages` of them. A request with more than `maxHistoryMessages × 2 + 2` turns (22 by default) is rejected with `400` instead of being cut.
 
-Event stream:
+Event stream. The `sources` event lists titles only, and only when `widget.showSources` is `true` (the default is `false`, which sends an empty list); `/api/admin/chat` always sends them, with `score` and `snippet`:
 
 ```
 event: sources
@@ -809,7 +809,7 @@ createChatbot({
 - **Prompt injection**: retrieved text is wrapped in delimiters, delimiter-like tags inside it are neutralised, and fixed rules after your system prompt tell the model to treat it as data. Clients can only send `user`/`assistant` history turns, never `system`. This reduces the risk but cannot remove it entirely; don't give the bot access to secrets, and review what you upload.
 - **XSS**: the widget and dashboard render model output with a Markdown renderer that escapes all HTML first and only emits a fixed set of tags. Links are limited to `http(s)` and `mailto`. The dashboard is served with a strict Content-Security-Policy, `X-Frame-Options: DENY` and `nosniff`.
 - **No secret exposure**: `/api/config` is built from an explicit allow-list. Error messages and logs are passed through a redaction filter.
-- **Public citations** include only the source title and type. Scores and excerpts are only returned to authenticated admins.
+- **Public citations** include only the source title and type. Scores and snippets are only returned to authenticated admins.
 - **Support tickets**: a ticket is created only after the visitor confirms in the chat, only in ticket mode, and, with `contact: 'ask'`, only with a name, email and phone the visitor typed themselves (or that `identify` returned). With `'login'` the server refuses visitors that `identify` does not know. Creating a ticket has its own rate limit; the dashboard playground never creates tickets. The subject and summary are written by the model, so treat them as visitor-provided text. Handlers (`onCreate`, `identify`) are never exposed in `/api/config`.
 - **Access token**: `setAuth` keeps the token in memory only and sends it as `Authorization: Bearer` with support-ticket requests to the widget's own API, never in a URL and never to another origin. The server never logs or echoes it. For other origins, `Authorization` is allowed in CORS only for `widget.allowedOrigins`. Every script on the page can read the token, so keep it short-lived and narrow.
 - **Injection-safe filters**: document IDs are server-generated UUIDs and are validated before being used in any database filter.

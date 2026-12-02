@@ -27,8 +27,11 @@ const embeddingAdapter = {
 const chatAdapter = {
   provider: 'demo',
   model: 'quote-best-match',
-  async *streamChat({ system, signal }) {
-    const match = /<source id="1"[^>]*>\n([\s\S]*?)\n<\/source>/.exec(system);
+  async *streamChat({ messages, signal }) {
+    // The retrieved reference material is at the top of the visitor's last message.
+    // `system` is the same on every request and does not contain it.
+    const last = String(messages.at(-1)?.content ?? '');
+    const match = /<source id="1"[^>]*>\n([\s\S]*?)\n<\/source>/.exec(last);
     const text = match
       ? `(Demo mode, no real AI.) The closest match in your documents is:\n\n> ${match[1].slice(0, 400).trim().replace(/\n+/g, ' ')}\n\nSource [1]`
       : '(Demo mode, no real AI.) No documents matched. Upload some in the admin dashboard first.';
