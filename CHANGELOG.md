@@ -2,6 +2,11 @@
 
 All notable changes to `rag-ai-chatbot` are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## 0.1.1 (2 December 2026)
+
+- Documentation: the HTTP API section now says that the public `sources` event is empty unless `widget.showSources` is `true` (the default is `false`), and that `/api/admin/chat` citations carry `score` and `snippet` (the README called the second field `excerpt`).
+- Fixed `examples/express-server/demo.mjs`: its stand-in model read the retrieved reference material from `system`, but since the prompt-caching change that material is in the last message, so the demo always answered "No documents matched". The example is not part of the published package.
+
 ## 0.1.0 (1 December 2026)
 
 Initial MVP.

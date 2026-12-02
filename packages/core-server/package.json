@@ -1,6 +1,6 @@
 {
   "name": "rag-ai-chatbot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Framework-agnostic, self-hosted RAG chatbot SDK with pluggable LLM and vector database providers, an admin dashboard and an embeddable chat widget.",
   "license": "MIT",
   "author": "sohan004",
