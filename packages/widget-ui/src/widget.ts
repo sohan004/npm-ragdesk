@@ -79,6 +79,25 @@ const STORAGE_VERSION = 1;
 const MAX_STORED_MESSAGES = 50;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Panel width limits (px) for the resize handle. The default matches the CSS fallback. */
+const PANEL_DEFAULT_WIDTH = 380;
+const PANEL_MIN_WIDTH = 320;
+const PANEL_MAX_WIDTH = 720;
+/** Space kept free beside the panel (matches the CSS max-width). */
+const PANEL_EDGE_GAP = 40;
+/** Arrow-key step when resizing with the keyboard. */
+const PANEL_RESIZE_STEP = 20;
+
+/** Corners the launcher can be dragged to. The server config picks one of the bottom two. */
+export type Corner = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
+const CORNERS: readonly string[] = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
+const isCorner = (value: unknown): value is Corner =>
+  typeof value === 'string' && CORNERS.includes(value);
+/** Pointer movement (px) before a press on the launcher counts as a drag instead of a click. */
+const DRAG_THRESHOLD = 6;
+/** Fallback for the snap animation's transitionend (ms). */
+const SNAP_TIMEOUT_MS = 700;
+
 const ICONS = {
   chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
   close:
@@ -124,6 +143,14 @@ export class ChatWidget {
   private lastTrigger: HTMLElement | null = null;
   private readonly greeting: HTMLDivElement;
   private readonly panel: HTMLDivElement;
+  /** Drag handle on the panel's inner edge (left for a right corner, right for a left corner). */
+  private readonly resizer: HTMLDivElement;
+  /** Width the visitor chose by resizing; null means the default width. */
+  private panelWidth: number | null = null;
+  /** Set when a drag ends on the launcher, so the click that follows does not open the chat. */
+  private suppressLauncherClick = false;
+  /** Stops a running snap animation (set while one runs). */
+  private stopSnap: (() => void) | null = null;
   /** Home screen (null when the home screen is off). */
   private readonly homeView: HTMLDivElement | null = null;
   private readonly chatView: HTMLDivElement;
@@ -175,7 +202,12 @@ export class ChatWidget {
     this.shadow.appendChild(style);
 
     const t = config.theme;
-    this.root = el('div', 'cb-root', { 'data-theme': t.mode, 'data-position': t.position });
+    // The corner the visitor dragged the launcher to wins over the configured one (only when
+    // there is a launcher to drag).
+    const savedCorner = local.get(`${this.storageKey}:corner`);
+    const draggable = !config.launcher?.hidden && !this.appMode;
+    const position = draggable && isCorner(savedCorner) ? savedCorner : t.position;
+    this.root = el('div', 'cb-root', { 'data-theme': t.mode, 'data-position': position });
     const primary = safeColor(t.primaryColor);
     this.root.style.setProperty('--cb-primary', primary);
     // Older browsers without color-mix(): a flat badge colour instead of a broken one.
@@ -297,6 +329,16 @@ export class ChatWidget {
     }
     this.panel.dataset.view = 'chat';
 
+    this.resizer = el('div', 'cb-resize', {
+      role: 'separator',
+      'aria-orientation': 'vertical',
+      'aria-label': 'Resize chat',
+      title: 'Drag to resize, double-click to reset',
+      tabindex: '0',
+    });
+    this.panel.append(this.resizer);
+    this.initResize();
+
     const launcherCfg = config.launcher;
     this.root.style.setProperty(
       '--cb-launcher-size',
@@ -309,8 +351,15 @@ export class ChatWidget {
       'aria-label': `Open chat with ${this.assistantName}`,
       'aria-expanded': 'false',
     });
-    this.renderLauncher(false);
-    this.launcher.addEventListener('click', () => this.toggle());
+    this.renderLauncher();
+    this.launcher.addEventListener('click', () => {
+      if (this.suppressLauncherClick) {
+        this.suppressLauncherClick = false;
+        return;
+      }
+      this.toggle();
+    });
+    if (draggable) this.initLauncherDrag();
 
     this.root.append(this.greeting, this.panel);
     // With `launcher.hidden` the site opens the chat from its own button instead.
@@ -324,15 +373,14 @@ export class ChatWidget {
     });
   }
 
-  /** Closed: custom icon (or the default) plus optional text. Open: a close icon. */
-  private renderLauncher(open: boolean): void {
+  /**
+   * Custom icon (or the default) plus optional text. While the chat is open the launcher is
+   * animated out of view (the header has its own close button), so it keeps this look throughout.
+   */
+  private renderLauncher(): void {
     const cfg = this.config.launcher;
     this.launcher.replaceChildren();
-    this.launcher.classList.toggle('cb-launcher-pill', !open && Boolean(cfg?.text));
-    if (open) {
-      this.launcher.innerHTML = ICONS.close;
-      return;
-    }
+    this.launcher.classList.toggle('cb-launcher-pill', Boolean(cfg?.text));
     if (cfg?.iconUrl) {
       const img = el('img', 'cb-launcher-img', {
         alt: '',
@@ -409,6 +457,9 @@ export class ChatWidget {
       );
     }
     this.restore();
+    const savedWidth = Number(local.get(`${this.storageKey}:width`));
+    if (Number.isFinite(savedWidth) && savedWidth > 0) this.setPanelWidth(savedWidth, false);
+    else this.updateResizerValues();
     // In app mode the chat is always open, and without raising the keyboard.
     if (this.appMode || session.get(`${this.storageKey}:open`) === '1') this.open(false);
     else this.scheduleGreeting();
@@ -619,15 +670,209 @@ export class ChatWidget {
     return !this.greeting.hidden;
   }
 
+  // ---------- Moving the launcher ----------
+  /**
+   * The launcher can be dragged anywhere while the chat is closed; on release it snaps to the
+   * nearest corner with a springy animation. Alt + arrow keys do the same from the keyboard.
+   */
+  private initLauncherDrag(): void {
+    const launcher = this.launcher;
+    let press: { x: number; y: number; id: number } | null = null;
+    let dragging = false;
+    let launcherBox: DOMRect | null = null;
+    let rootBox: DOMRect | null = null;
+    let dx = 0;
+    let dy = 0;
+
+    launcher.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || this.isOpen) return;
+      press = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      dragging = false;
+      // Capture now: a quick flick leaves the button before the first pointermove arrives.
+      // The click after a short press still lands on the launcher.
+      launcher.setPointerCapture?.(e.pointerId);
+    });
+
+    launcher.addEventListener('pointermove', (e) => {
+      if (!press || e.pointerId !== press.id) return;
+      const mx = e.clientX - press.x;
+      const my = e.clientY - press.y;
+      if (!dragging) {
+        if (Math.hypot(mx, my) < DRAG_THRESHOLD) return;
+        dragging = true;
+        this.stopSnap?.();
+        launcherBox = launcher.getBoundingClientRect();
+        rootBox = this.root.getBoundingClientRect();
+        this.root.dataset.dragging = '';
+      }
+      // Follow the pointer, but keep the whole button on screen.
+      const box = launcherBox!;
+      dx = Math.max(-box.left, Math.min(window.innerWidth - box.right, mx));
+      dy = Math.max(-box.top, Math.min(window.innerHeight - box.bottom, my));
+      this.root.style.transform = `translate(${dx}px, ${dy}px)`;
+    });
+
+    const finish = (e: PointerEvent) => {
+      if (!press || e.pointerId !== press.id) return;
+      press = null;
+      if (launcher.hasPointerCapture?.(e.pointerId)) launcher.releasePointerCapture(e.pointerId);
+      if (!dragging) return;
+      dragging = false;
+      delete this.root.dataset.dragging;
+      // The click event that follows this pointerup must not open the chat.
+      this.suppressLauncherClick = true;
+      setTimeout(() => (this.suppressLauncherClick = false), 0);
+      const box = launcherBox!;
+      const cx = (box.left + box.right) / 2 + dx;
+      const cy = (box.top + box.bottom) / 2 + dy;
+      const vertical = cy < window.innerHeight / 2 ? 'top' : 'bottom';
+      const horizontal = cx < window.innerWidth / 2 ? 'left' : 'right';
+      this.moveTo(`${vertical}-${horizontal}`, { x: rootBox!.left + dx, y: rootBox!.top + dy });
+    };
+    launcher.addEventListener('pointerup', finish);
+    launcher.addEventListener('pointercancel', finish);
+
+    launcher.addEventListener('keydown', (e) => {
+      if (!e.altKey || this.isOpen) return;
+      const [vertical, horizontal] = (this.root.dataset.position ?? 'bottom-right').split('-');
+      let next: string;
+      if (e.key === 'ArrowUp') next = `top-${horizontal}`;
+      else if (e.key === 'ArrowDown') next = `bottom-${horizontal}`;
+      else if (e.key === 'ArrowLeft') next = `${vertical}-left`;
+      else if (e.key === 'ArrowRight') next = `${vertical}-right`;
+      else return;
+      e.preventDefault();
+      const box = this.root.getBoundingClientRect();
+      this.moveTo(next, { x: box.left, y: box.top });
+    });
+  }
+
+  /** Moves the widget to a corner and saves it; `from` (the current spot) animates the move. */
+  private moveTo(corner: string, from?: { x: number; y: number }): void {
+    if (!isCorner(corner)) return;
+    this.stopSnap?.();
+    this.root.style.transform = '';
+    this.root.dataset.position = corner;
+    local.set(`${this.storageKey}:corner`, corner);
+    if (!from || prefersReducedMotion()) return;
+
+    // FLIP: start the root where it was, then let it spring into the new corner.
+    const to = this.root.getBoundingClientRect();
+    const x = from.x - to.left;
+    const y = from.y - to.top;
+    if (Math.abs(x) < 1 && Math.abs(y) < 1) return;
+    this.root.style.transform = `translate(${x}px, ${y}px)`;
+    void this.root.offsetWidth; // apply the start position before the transition begins
+    this.root.dataset.snapping = '';
+    this.root.style.transform = '';
+
+    const onEnd = (e: TransitionEvent) => {
+      if (e.target === this.root && e.propertyName === 'transform') stop();
+    };
+    const timer = setTimeout(() => stop(), SNAP_TIMEOUT_MS);
+    const stop = () => {
+      clearTimeout(timer);
+      this.root.removeEventListener('transitionend', onEnd);
+      delete this.root.dataset.snapping;
+      this.stopSnap = null;
+    };
+    this.root.addEventListener('transitionend', onEnd);
+    this.stopSnap = stop;
+  }
+
+  // ---------- Resize ----------
+  private maxPanelWidth(): number {
+    return Math.max(PANEL_MIN_WIDTH, Math.min(PANEL_MAX_WIDTH, window.innerWidth - PANEL_EDGE_GAP));
+  }
+
+  private currentPanelWidth(): number {
+    return this.panelWidth ?? PANEL_DEFAULT_WIDTH;
+  }
+
+  /** Sets the panel width (clamped to the limits); null goes back to the default. */
+  private setPanelWidth(width: number | null, save = true): void {
+    const key = `${this.storageKey}:width`;
+    if (width === null) {
+      this.panelWidth = null;
+      this.root.style.removeProperty('--cb-panel-width');
+      if (save) local.remove(key);
+    } else {
+      const clamped = Math.round(Math.max(PANEL_MIN_WIDTH, Math.min(this.maxPanelWidth(), width)));
+      this.panelWidth = clamped;
+      this.root.style.setProperty('--cb-panel-width', `${clamped}px`);
+      if (save) local.set(key, String(clamped));
+    }
+    this.updateResizerValues();
+  }
+
+  private updateResizerValues(): void {
+    this.resizer.setAttribute('aria-valuemin', String(PANEL_MIN_WIDTH));
+    this.resizer.setAttribute('aria-valuemax', String(this.maxPanelWidth()));
+    this.resizer.setAttribute('aria-valuenow', String(this.currentPanelWidth()));
+  }
+
+  /** Drag (mouse, pen or touch), arrow keys and double-click on the handle. */
+  private initResize(): void {
+    // The panel grows away from its anchored side: leftwards when it sits bottom-right.
+    const direction = () => (this.root.dataset.position?.endsWith('-left') ? 1 : -1);
+    let startX = 0;
+    let startWidth = 0;
+    let dragging = false;
+
+    const end = (e: PointerEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      delete this.root.dataset.resizing;
+      if (this.resizer.hasPointerCapture?.(e.pointerId)) {
+        this.resizer.releasePointerCapture(e.pointerId);
+      }
+      if (this.panelWidth !== null) local.set(`${this.storageKey}:width`, String(this.panelWidth));
+    };
+
+    this.resizer.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      dragging = true;
+      startX = e.clientX;
+      startWidth = this.panel.getBoundingClientRect().width || this.currentPanelWidth();
+      this.root.dataset.resizing = '';
+      this.resizer.setPointerCapture?.(e.pointerId);
+    });
+    this.resizer.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      this.setPanelWidth(startWidth + direction() * (e.clientX - startX), false);
+    });
+    this.resizer.addEventListener('pointerup', end);
+    this.resizer.addEventListener('pointercancel', end);
+    this.resizer.addEventListener('lostpointercapture', end);
+
+    this.resizer.addEventListener('dblclick', () => this.setPanelWidth(null));
+    this.resizer.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? PANEL_RESIZE_STEP * 3 : PANEL_RESIZE_STEP;
+      const width = this.currentPanelWidth();
+      let next: number | null | undefined;
+      if (e.key === 'ArrowLeft') next = width - direction() * step;
+      else if (e.key === 'ArrowRight') next = width + direction() * step;
+      else if (e.key === 'Home') next = PANEL_MIN_WIDTH;
+      else if (e.key === 'End') next = this.maxPanelWidth();
+      else if (e.key === 'Enter') next = null;
+      else return;
+      e.preventDefault();
+      this.setPanelWidth(next);
+    });
+  }
+
   // ---------- Open / close ----------
   open(focus = true): void {
     this.dismissGreeting();
     if (this.isOpen) return;
+    // Finish a launcher snap at once: a transform on the root would offset the full-screen panel.
+    this.stopSnap?.();
     this.isOpen = true;
     this.panel.hidden = false;
+    // The launcher animates out (styles: .cb-root[data-open] .cb-launcher) and is hidden from
+    // pointer, keyboard and screen readers until the chat closes.
     this.launcher.setAttribute('aria-expanded', 'true');
-    this.launcher.setAttribute('aria-label', 'Close chat');
-    this.renderLauncher(true);
     this.root.dataset.open = '';
     session.set(`${this.storageKey}:open`, '1');
     // Within a browser session the visitor returns to the view they left; otherwise home.
@@ -647,8 +892,6 @@ export class ChatWidget {
     this.isOpen = false;
     this.panel.hidden = true;
     this.launcher.setAttribute('aria-expanded', 'false');
-    this.launcher.setAttribute('aria-label', `Open chat with ${this.assistantName}`);
-    this.renderLauncher(false);
     delete this.root.dataset.open;
     session.set(`${this.storageKey}:open`, '0');
   }

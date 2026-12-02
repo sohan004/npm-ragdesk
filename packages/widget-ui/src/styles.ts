@@ -96,7 +96,11 @@ export const STYLES = `
   color: var(--cb-text);
   -webkit-font-smoothing: antialiased;
 }
-.cb-root[data-position="bottom-left"] { right: auto; left: 20px; }
+/* Corners: the server config picks a bottom one; the visitor can drag the launcher to any of four. */
+.cb-root[data-position$="left"] { right: auto; left: 20px; }
+.cb-root[data-position^="top"] { bottom: auto; top: 20px; }
+/* Dropped launcher: springs into its corner (the start offset is set from JS). */
+.cb-root[data-snapping] { transition: transform .5s cubic-bezier(.34, 1.4, .64, 1); }
 /* Light brand colours (dark text on the gradient): stronger white glass so cards stand out. */
 .cb-root[data-fill-tone="light"] {
   --cb-glass: rgba(255, 255, 255, 0.34);
@@ -128,9 +132,30 @@ svg { display: block; }
   height: var(--cb-launcher-size); min-width: var(--cb-launcher-size); border-radius: 999px;
   background: var(--cb-fill); color: var(--cb-on-primary);
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  box-shadow: var(--cb-launcher-shadow); transition: transform .15s ease;
+  box-shadow: var(--cb-launcher-shadow);
+  /* Coming back (chat closed) and hover: a gentle spring. */
+  transition: transform .32s cubic-bezier(.34, 1.56, .64, 1), opacity .2s ease, visibility 0s;
 }
 .cb-launcher:hover { transform: scale(1.05); }
+/*
+ * Chat open: the header has a close button, so the launcher shrinks, turns and fades away, then
+ * becomes hidden (not clickable or focusable) once the animation ends. The panel drops into its place.
+ */
+.cb-root[data-open] { --cb-launcher-gap: 0px; }
+.cb-root[data-open] .cb-launcher {
+  opacity: 0; transform: scale(.4) rotate(-90deg); visibility: hidden; pointer-events: none;
+  transition: transform .24s cubic-bezier(.4, 0, 1, 1), opacity .18s ease-in, visibility 0s linear .24s;
+}
+/* A text pill would look odd spinning: it shrinks and sinks (or rises, in a top corner) instead. */
+.cb-root[data-open] .cb-launcher.cb-launcher-pill { transform: scale(.6) translateY(12px); }
+.cb-root[data-open][data-position^="top"] .cb-launcher.cb-launcher-pill { transform: scale(.6) translateY(-12px); }
+/* Dragging: the launcher lifts off the page. touch-action lets a finger drag it instead of scrolling. */
+.cb-root:not([data-launcher="hidden"]) .cb-launcher { touch-action: none; }
+.cb-root[data-dragging] .cb-launcher {
+  cursor: grabbing; transform: scale(1.08);
+  box-shadow: 0 16px 36px -8px color-mix(in srgb, var(--cb-primary) 60%, transparent);
+}
+.cb-root[data-dragging] { -webkit-user-select: none; user-select: none; }
 .cb-launcher svg { width: calc(var(--cb-launcher-size) * .42); height: calc(var(--cb-launcher-size) * .42); }
 .cb-launcher-icon { display: grid; place-items: center; }
 /* Custom icon image, scaled to fit inside the button. */
@@ -168,7 +193,8 @@ img.cb-avatar { background: none; }
   border-radius: min(var(--cb-radius), 16px); padding: 12px 36px 12px 12px; box-shadow: var(--cb-shadow);
   text-align: left; animation: cb-pop .2s ease-out;
 }
-.cb-root[data-position="bottom-left"] .cb-greeting { right: auto; left: 0; }
+.cb-root[data-position$="left"] .cb-greeting { right: auto; left: 0; }
+.cb-root[data-position^="top"] .cb-greeting { bottom: auto; top: var(--cb-launcher-gap); }
 .cb-greeting-text { font-size: 14px; align-self: center; }
 .cb-greeting-close {
   position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%;
@@ -179,15 +205,43 @@ img.cb-avatar { background: none; }
 /* ---------- Panel ---------- */
 .cb-panel {
   position: absolute; bottom: var(--cb-launcher-gap); right: 0;
-  width: 380px; height: min(640px, calc(100vh - 110px));
+  /* --cb-panel-width is set when the visitor drags the resize handle. */
+  width: var(--cb-panel-width, 380px); max-width: calc(100vw - 40px); height: min(640px, calc(100vh - 110px));
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--cb-bg); border: 1px solid var(--cb-panel-border);
   border-radius: var(--cb-radius); box-shadow: var(--cb-shadow);
-  animation: cb-pop .18s ease-out;
+  /* Grows out of the corner where the launcher was. */
+  transform-origin: bottom right;
+  animation: cb-panel-in .28s cubic-bezier(.2, .8, .2, 1);
 }
+.cb-root[data-position="bottom-left"] .cb-panel { transform-origin: bottom left; }
+/* Top corners: the panel opens downwards from the launcher. */
+.cb-root[data-position^="top"] .cb-panel { bottom: auto; top: var(--cb-launcher-gap); animation-name: cb-panel-in-top; }
+.cb-root[data-position="top-right"] .cb-panel { transform-origin: top right; }
+.cb-root[data-position="top-left"] .cb-panel { transform-origin: top left; }
 .cb-panel[data-view="home"] { background: var(--cb-hero); border-color: transparent; }
-.cb-root[data-position="bottom-left"] .cb-panel { right: auto; left: 0; }
+.cb-root[data-position$="left"] .cb-panel { right: auto; left: 0; }
 .cb-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* ---------- Resize handle: the panel's inner edge (left, or right when the widget sits bottom-left) ---------- */
+.cb-resize {
+  position: absolute; top: 0; bottom: 0; left: 0; width: 8px; z-index: 3;
+  cursor: ew-resize; touch-action: none;
+}
+.cb-root[data-position$="left"] .cb-resize { left: auto; right: 0; }
+/* A grip line that shows on hover, focus and while dragging. */
+.cb-resize::after {
+  content: ""; position: absolute; top: 50%; left: 2px; width: 4px; height: 48px;
+  transform: translateY(-50%); border-radius: 999px;
+  background: var(--cb-muted); opacity: 0; transition: opacity .15s ease;
+}
+.cb-root[data-position$="left"] .cb-resize::after { left: auto; right: 2px; }
+.cb-resize:hover::after, .cb-root[data-resizing] .cb-resize::after { opacity: .6; }
+.cb-resize:focus-visible { outline: none; }
+.cb-resize:focus-visible::after { opacity: 1; background: var(--cb-focus); }
+/* While dragging: no text selection, no pop animation, and the resize cursor everywhere in the widget. */
+.cb-root[data-resizing] { -webkit-user-select: none; user-select: none; }
+.cb-root[data-resizing] * { cursor: ew-resize !important; }
 
 /* ---------- Home screen ---------- */
 .cb-home { position: relative; overflow-y: auto; overscroll-behavior: contain; color: var(--cb-on-hero); }
@@ -381,6 +435,8 @@ button.cb-recent:hover { background: color-mix(in srgb, #ffffff 18%, transparent
 .cb-panel[data-view="home"] .cb-branding { background: transparent; color: color-mix(in srgb, var(--cb-on-hero) 70%, transparent); }
 
 @keyframes cb-pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes cb-panel-in { from { opacity: 0; transform: translateY(16px) scale(.92); } to { opacity: 1; transform: none; } }
+@keyframes cb-panel-in-top { from { opacity: 0; transform: translateY(-16px) scale(.92); } to { opacity: 1; transform: none; } }
 @keyframes cb-blink { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
 .cb-view-enter { animation: cb-view .2s ease-out; }
 @keyframes cb-view { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -403,7 +459,8 @@ button.cb-recent:hover { background: color-mix(in srgb, #ffffff 18%, transparent
 @media (prefers-reduced-motion: reduce) {
   .cb-panel, .cb-greeting, .cb-enter, .cb-reveal, .cb-view-enter { animation: none; }
   .cb-caret { animation: none; }
-  .cb-launcher, .cb-send, .cb-start { transition: none; }
+  .cb-launcher, .cb-root[data-open] .cb-launcher, .cb-send, .cb-start { transition: none; }
+  .cb-resize::after, .cb-root[data-snapping] { transition: none; }
 }
 /* Short windows: a more compact home screen so the cards fit. */
 @media (max-height: 760px) {
@@ -413,7 +470,8 @@ button.cb-recent:hover { background: color-mix(in srgb, #ffffff 18%, transparent
 }
 /* App mode (a mobile app's WebView): always full screen, whatever the width, clear of the notch and home bar. */
 .cb-root[data-mode="app"] .cb-greeting, .cb-root[data-mode="app"] .cb-launcher { display: none; }
-.cb-root[data-mode="app"] .cb-panel { position: fixed; inset: 0; width: 100vw; height: 100dvh; border-radius: 0; border: 0; animation: none; }
+.cb-root[data-mode="app"] .cb-panel { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100dvh; border-radius: 0; border: 0; animation: none; }
+.cb-root[data-mode="app"] .cb-resize { display: none; }
 .cb-root[data-mode="app"] .cb-header { padding-top: calc(12px + env(safe-area-inset-top, 0px)); }
 .cb-root[data-mode="app"] .cb-home-top { padding-top: calc(20px + env(safe-area-inset-top, 0px)); }
 .cb-root[data-mode="app"] .cb-composer { padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
@@ -421,8 +479,10 @@ button.cb-recent:hover { background: color-mix(in srgb, #ffffff 18%, transparent
 /* Phones: the open chat fills the screen; its own close button replaces the launcher. */
 @media (max-width: 480px) {
   .cb-root { bottom: 12px; right: 12px; }
-  .cb-root[data-position="bottom-left"] { left: 12px; }
-  .cb-panel { position: fixed; inset: 0; width: 100vw; height: 100dvh; border-radius: 0; border: 0; }
+  .cb-root[data-position$="left"] { left: 12px; }
+  .cb-root[data-position^="top"] { top: 12px; }
+  .cb-panel { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100dvh; border-radius: 0; border: 0; }
+  .cb-resize { display: none; }
   .cb-root[data-open] .cb-launcher { display: none; }
   .cb-home-title { font-size: 26px; }
 }

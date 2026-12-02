@@ -738,20 +738,35 @@ describe('custom launcher', () => {
     expect(launcherOf(w)!.classList.contains('cb-launcher-pill')).toBe(false);
   });
 
-  it('shows a custom icon, falls back to the default if it fails, and shows the close icon while open', () => {
+  it('shows a custom icon and falls back to the default if it fails', () => {
     const w = new ChatWidget(
       'https://x/api',
       config(launcher({ iconUrl: 'https://x/icon.png' })),
     ).mount();
     const img = launcherOf(w)!.querySelector('img.cb-launcher-img') as HTMLImageElement;
     expect(img.getAttribute('src')).toBe('https://x/icon.png');
-    w.open();
-    expect(launcherOf(w)!.querySelector('img')).toBeNull();
-    expect(launcherOf(w)!.getAttribute('aria-label')).toBe('Close chat');
-    w.close();
-    const again = launcherOf(w)!.querySelector('img.cb-launcher-img')!;
-    again.dispatchEvent(new Event('error'));
+    img.dispatchEvent(new Event('error'));
     expect(launcherOf(w)!.querySelector('.cb-launcher-icon svg')).not.toBeNull();
+  });
+
+  it('hides the launcher while the chat is open and brings it back on close', () => {
+    const w = new ChatWidget(
+      'https://x/api',
+      config(launcher({ iconUrl: 'https://x/icon.png' })),
+    ).mount();
+    const root = w.host.shadowRoot!.querySelector('.cb-root') as HTMLElement;
+    const css = w.host.shadowRoot!.querySelector('style')!.textContent!;
+    // The hiding itself is CSS, keyed on data-open.
+    expect(css).toMatch(/\.cb-root\[data-open\] \.cb-launcher \{[^}]*visibility: hidden/);
+    w.open();
+    expect(root.hasAttribute('data-open')).toBe(true);
+    expect(launcherOf(w)!.getAttribute('aria-expanded')).toBe('true');
+    // Same look while it animates away: no swap to a close icon.
+    expect(launcherOf(w)!.querySelector('img.cb-launcher-img')).not.toBeNull();
+    expect(launcherOf(w)!.getAttribute('aria-label')).toBe('Open chat with Acme Bot');
+    w.close();
+    expect(root.hasAttribute('data-open')).toBe(false);
+    expect(launcherOf(w)!.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('shows a text label as a pill (rendered as text, not HTML)', () => {
@@ -793,5 +808,172 @@ describe('custom launcher', () => {
       );
     expect(w.opened).toBe(false);
     expect(document.activeElement).toBe(mine);
+  });
+});
+
+describe('panel resize', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    document.body.innerHTML = '';
+  });
+
+  const rightConfig = () => config({ theme: { ...config().theme, position: 'bottom-right' } });
+  const parts = (w: ChatWidget) => {
+    const s = w.host.shadowRoot!;
+    return {
+      root: s.querySelector('.cb-root') as HTMLElement,
+      handle: s.querySelector('.cb-resize') as HTMLElement,
+    };
+  };
+  const drag = (handle: HTMLElement, from: number, to: number) => {
+    handle.dispatchEvent(
+      new PointerEvent('pointerdown', { clientX: from, button: 0, pointerId: 1, bubbles: true }),
+    );
+    handle.dispatchEvent(
+      new PointerEvent('pointermove', { clientX: to, pointerId: 1, bubbles: true }),
+    );
+    handle.dispatchEvent(
+      new PointerEvent('pointerup', { clientX: to, pointerId: 1, bubbles: true }),
+    );
+  };
+  const key = (handle: HTMLElement, k: string) =>
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+  it('widens the panel when the left edge is dragged left, and remembers the width', () => {
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    const { root, handle } = parts(w);
+    expect(handle.getAttribute('role')).toBe('separator');
+    expect(handle.getAttribute('aria-valuenow')).toBe('380');
+    drag(handle, 600, 500);
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe('480px');
+    expect(handle.getAttribute('aria-valuenow')).toBe('480');
+
+    document.body.innerHTML = '';
+    const again = new ChatWidget('https://x/api', rightConfig()).mount();
+    expect(parts(again).root.style.getPropertyValue('--cb-panel-width')).toBe('480px');
+  });
+
+  it('mirrors the direction for a bottom-left widget', () => {
+    const w = new ChatWidget('https://x/api', config()).mount(); // bottom-left
+    const { root, handle } = parts(w);
+    drag(handle, 400, 460);
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe('440px');
+  });
+
+  it('keeps the width within the limits', () => {
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    const { root, handle } = parts(w);
+    drag(handle, 600, 900);
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe('320px');
+    drag(handle, 900, -2000);
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe(
+      `${Math.min(720, window.innerWidth - 40)}px`,
+    );
+  });
+
+  it('resizes with the keyboard and resets on double-click', () => {
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    const { root, handle } = parts(w);
+    key(handle, 'ArrowLeft');
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe('400px');
+    key(handle, 'Home');
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe('320px');
+    handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(root.style.getPropertyValue('--cb-panel-width')).toBe('');
+    expect(handle.getAttribute('aria-valuenow')).toBe('380');
+    expect(localStorage.getItem('chatbot-widget:v1:https://x/api:width')).toBeNull();
+  });
+
+  it('ignores a corrupt saved width', () => {
+    localStorage.setItem('chatbot-widget:v1:https://x/api:width', 'abc');
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    expect(parts(w).root.style.getPropertyValue('--cb-panel-width')).toBe('');
+  });
+});
+
+describe('moving the launcher', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    document.body.innerHTML = '';
+  });
+
+  const rightConfig = () => config({ theme: { ...config().theme, position: 'bottom-right' } });
+  const parts = (w: ChatWidget) => {
+    const s = w.host.shadowRoot!;
+    return {
+      root: s.querySelector('.cb-root') as HTMLElement,
+      launcher: s.querySelector('.cb-launcher') as HTMLButtonElement,
+    };
+  };
+  const pointer = (target: HTMLElement, type: string, x: number, y: number) =>
+    target.dispatchEvent(
+      new PointerEvent(type, { clientX: x, clientY: y, button: 0, pointerId: 7, bubbles: true }),
+    );
+  /** Drags from (0, 0); the test DOM has no layout, so the launcher box sits at the origin. */
+  const drag = (target: HTMLElement, x: number, y: number) => {
+    pointer(target, 'pointerdown', 0, 0);
+    pointer(target, 'pointermove', x / 2, y / 2);
+    pointer(target, 'pointermove', x, y);
+    pointer(target, 'pointerup', x, y);
+    target.click(); // the click a browser fires after the pointerup
+  };
+
+  it('snaps to the nearest corner on release, without opening the chat, and remembers it', () => {
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    const { root, launcher } = parts(w);
+    drag(launcher, 100, 100);
+    expect(root.dataset.position).toBe('top-left');
+    expect(w.opened).toBe(false);
+    expect(root.style.transform).toBe('');
+    expect(root.hasAttribute('data-dragging')).toBe(false);
+
+    drag(launcher, window.innerWidth - 50, window.innerHeight - 50);
+    expect(root.dataset.position).toBe('bottom-right');
+    drag(launcher, window.innerWidth - 50, 40);
+    expect(root.dataset.position).toBe('top-right');
+
+    document.body.innerHTML = '';
+    const again = new ChatWidget('https://x/api', rightConfig()).mount();
+    expect(parts(again).root.dataset.position).toBe('top-right');
+  });
+
+  it('still opens on a plain click or a tiny wobble', () => {
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    const { root, launcher } = parts(w);
+    pointer(launcher, 'pointerdown', 0, 0);
+    pointer(launcher, 'pointermove', 3, 2);
+    pointer(launcher, 'pointerup', 3, 2);
+    launcher.click();
+    expect(w.opened).toBe(true);
+    expect(root.dataset.position).toBe('bottom-right');
+  });
+
+  it('moves between corners with Alt + arrow keys', () => {
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    const { root, launcher } = parts(w);
+    const key = (k: string, altKey = true) =>
+      launcher.dispatchEvent(new KeyboardEvent('keydown', { key: k, altKey, bubbles: true }));
+    key('ArrowUp');
+    expect(root.dataset.position).toBe('top-right');
+    key('ArrowLeft');
+    expect(root.dataset.position).toBe('top-left');
+    key('ArrowDown', false); // without Alt: nothing
+    expect(root.dataset.position).toBe('top-left');
+  });
+
+  it('ignores a saved corner when there is no launcher, or an invalid one', () => {
+    localStorage.setItem('chatbot-widget:v1:https://x/api:corner', 'top-left');
+    const hidden = new ChatWidget(
+      'https://x/api',
+      config({ launcher: { iconUrl: null, text: null, size: 56, hidden: true } }),
+    ).mount();
+    expect(parts(hidden).root.dataset.position).toBe('bottom-left');
+
+    document.body.innerHTML = '';
+    localStorage.setItem('chatbot-widget:v1:https://x/api:corner', 'middle');
+    const w = new ChatWidget('https://x/api', rightConfig()).mount();
+    expect(parts(w).root.dataset.position).toBe('bottom-right');
   });
 });
