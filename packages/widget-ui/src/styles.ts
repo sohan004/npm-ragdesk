@@ -128,9 +128,22 @@ svg { display: block; }
   height: var(--cb-launcher-size); min-width: var(--cb-launcher-size); border-radius: 999px;
   background: var(--cb-fill); color: var(--cb-on-primary);
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  box-shadow: var(--cb-launcher-shadow); transition: transform .15s ease;
+  box-shadow: var(--cb-launcher-shadow);
+  /* Coming back (chat closed) and hover: a gentle spring. */
+  transition: transform .32s cubic-bezier(.34, 1.56, .64, 1), opacity .2s ease, visibility 0s;
 }
 .cb-launcher:hover { transform: scale(1.05); }
+/*
+ * Chat open: the header has a close button, so the launcher shrinks, turns and fades away, then
+ * becomes hidden (not clickable or focusable) once the animation ends. The panel drops into its place.
+ */
+.cb-root[data-open] { --cb-launcher-gap: 0px; }
+.cb-root[data-open] .cb-launcher {
+  opacity: 0; transform: scale(.4) rotate(-90deg); visibility: hidden; pointer-events: none;
+  transition: transform .24s cubic-bezier(.4, 0, 1, 1), opacity .18s ease-in, visibility 0s linear .24s;
+}
+/* A text pill would look odd spinning: it shrinks and sinks instead. */
+.cb-root[data-open] .cb-launcher.cb-launcher-pill { transform: scale(.6) translateY(12px); }
 .cb-launcher svg { width: calc(var(--cb-launcher-size) * .42); height: calc(var(--cb-launcher-size) * .42); }
 .cb-launcher-icon { display: grid; place-items: center; }
 /* Custom icon image, scaled to fit inside the button. */
@@ -184,8 +197,11 @@ img.cb-avatar { background: none; }
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--cb-bg); border: 1px solid var(--cb-panel-border);
   border-radius: var(--cb-radius); box-shadow: var(--cb-shadow);
-  animation: cb-pop .18s ease-out;
+  /* Grows out of the corner where the launcher was. */
+  transform-origin: bottom right;
+  animation: cb-panel-in .28s cubic-bezier(.2, .8, .2, 1);
 }
+.cb-root[data-position="bottom-left"] .cb-panel { transform-origin: bottom left; }
 .cb-panel[data-view="home"] { background: var(--cb-hero); border-color: transparent; }
 .cb-root[data-position="bottom-left"] .cb-panel { right: auto; left: 0; }
 .cb-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -402,6 +418,7 @@ button.cb-recent:hover { background: color-mix(in srgb, #ffffff 18%, transparent
 .cb-panel[data-view="home"] .cb-branding { background: transparent; color: color-mix(in srgb, var(--cb-on-hero) 70%, transparent); }
 
 @keyframes cb-pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes cb-panel-in { from { opacity: 0; transform: translateY(16px) scale(.92); } to { opacity: 1; transform: none; } }
 @keyframes cb-blink { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
 .cb-view-enter { animation: cb-view .2s ease-out; }
 @keyframes cb-view { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -424,7 +441,7 @@ button.cb-recent:hover { background: color-mix(in srgb, #ffffff 18%, transparent
 @media (prefers-reduced-motion: reduce) {
   .cb-panel, .cb-greeting, .cb-enter, .cb-reveal, .cb-view-enter { animation: none; }
   .cb-caret { animation: none; }
-  .cb-launcher, .cb-send, .cb-start { transition: none; }
+  .cb-launcher, .cb-root[data-open] .cb-launcher, .cb-send, .cb-start { transition: none; }
   .cb-resize::after { transition: none; }
 }
 /* Short windows: a more compact home screen so the cards fit. */

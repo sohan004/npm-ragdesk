@@ -332,7 +332,7 @@ export class ChatWidget {
       'aria-label': `Open chat with ${this.assistantName}`,
       'aria-expanded': 'false',
     });
-    this.renderLauncher(false);
+    this.renderLauncher();
     this.launcher.addEventListener('click', () => this.toggle());
 
     this.root.append(this.greeting, this.panel);
@@ -347,15 +347,14 @@ export class ChatWidget {
     });
   }
 
-  /** Closed: custom icon (or the default) plus optional text. Open: a close icon. */
-  private renderLauncher(open: boolean): void {
+  /**
+   * Custom icon (or the default) plus optional text. While the chat is open the launcher is
+   * animated out of view (the header has its own close button), so it keeps this look throughout.
+   */
+  private renderLauncher(): void {
     const cfg = this.config.launcher;
     this.launcher.replaceChildren();
-    this.launcher.classList.toggle('cb-launcher-pill', !open && Boolean(cfg?.text));
-    if (open) {
-      this.launcher.innerHTML = ICONS.close;
-      return;
-    }
+    this.launcher.classList.toggle('cb-launcher-pill', Boolean(cfg?.text));
     if (cfg?.iconUrl) {
       const img = el('img', 'cb-launcher-img', {
         alt: '',
@@ -733,9 +732,9 @@ export class ChatWidget {
     if (this.isOpen) return;
     this.isOpen = true;
     this.panel.hidden = false;
+    // The launcher animates out (styles: .cb-root[data-open] .cb-launcher) and is hidden from
+    // pointer, keyboard and screen readers until the chat closes.
     this.launcher.setAttribute('aria-expanded', 'true');
-    this.launcher.setAttribute('aria-label', 'Close chat');
-    this.renderLauncher(true);
     this.root.dataset.open = '';
     session.set(`${this.storageKey}:open`, '1');
     // Within a browser session the visitor returns to the view they left; otherwise home.
@@ -755,8 +754,6 @@ export class ChatWidget {
     this.isOpen = false;
     this.panel.hidden = true;
     this.launcher.setAttribute('aria-expanded', 'false');
-    this.launcher.setAttribute('aria-label', `Open chat with ${this.assistantName}`);
-    this.renderLauncher(false);
     delete this.root.dataset.open;
     session.set(`${this.storageKey}:open`, '0');
   }

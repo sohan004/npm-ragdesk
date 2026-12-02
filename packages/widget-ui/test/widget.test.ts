@@ -738,20 +738,35 @@ describe('custom launcher', () => {
     expect(launcherOf(w)!.classList.contains('cb-launcher-pill')).toBe(false);
   });
 
-  it('shows a custom icon, falls back to the default if it fails, and shows the close icon while open', () => {
+  it('shows a custom icon and falls back to the default if it fails', () => {
     const w = new ChatWidget(
       'https://x/api',
       config(launcher({ iconUrl: 'https://x/icon.png' })),
     ).mount();
     const img = launcherOf(w)!.querySelector('img.cb-launcher-img') as HTMLImageElement;
     expect(img.getAttribute('src')).toBe('https://x/icon.png');
-    w.open();
-    expect(launcherOf(w)!.querySelector('img')).toBeNull();
-    expect(launcherOf(w)!.getAttribute('aria-label')).toBe('Close chat');
-    w.close();
-    const again = launcherOf(w)!.querySelector('img.cb-launcher-img')!;
-    again.dispatchEvent(new Event('error'));
+    img.dispatchEvent(new Event('error'));
     expect(launcherOf(w)!.querySelector('.cb-launcher-icon svg')).not.toBeNull();
+  });
+
+  it('hides the launcher while the chat is open and brings it back on close', () => {
+    const w = new ChatWidget(
+      'https://x/api',
+      config(launcher({ iconUrl: 'https://x/icon.png' })),
+    ).mount();
+    const root = w.host.shadowRoot!.querySelector('.cb-root') as HTMLElement;
+    const css = w.host.shadowRoot!.querySelector('style')!.textContent!;
+    // The hiding itself is CSS, keyed on data-open.
+    expect(css).toMatch(/\.cb-root\[data-open\] \.cb-launcher \{[^}]*visibility: hidden/);
+    w.open();
+    expect(root.hasAttribute('data-open')).toBe(true);
+    expect(launcherOf(w)!.getAttribute('aria-expanded')).toBe('true');
+    // Same look while it animates away: no swap to a close icon.
+    expect(launcherOf(w)!.querySelector('img.cb-launcher-img')).not.toBeNull();
+    expect(launcherOf(w)!.getAttribute('aria-label')).toBe('Open chat with Acme Bot');
+    w.close();
+    expect(root.hasAttribute('data-open')).toBe(false);
+    expect(launcherOf(w)!.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('shows a text label as a pill (rendered as text, not HTML)', () => {
