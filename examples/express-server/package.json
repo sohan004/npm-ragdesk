@@ -1,0 +1,18 @@
+{
+  "name": "@chatbot/example-express-server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Example host app for rag-ai-chatbot",
+  "scripts": {
+    "demo": "node demo.mjs",
+    "start": "node --env-file=../../.env server.mjs"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "@qdrant/js-client-rest": "^1.20.0",
+    "express": "^5.3.0",
+    "openai": "^7.62.0",
+    "rag-ai-chatbot": "workspace:*"
+  }
+}

@@ -1,0 +1,118 @@
+{
+  "name": "rag-ai-chatbot",
+  "version": "0.1.0",
+  "description": "Framework-agnostic, self-hosted RAG chatbot SDK with pluggable LLM and vector database providers, an admin dashboard and an embeddable chat widget.",
+  "license": "MIT",
+  "author": "sohan004",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sohan004/npm-ragdesk.git",
+    "directory": "packages/core-server"
+  },
+  "homepage": "https://github.com/sohan004/npm-ragdesk#readme",
+  "bugs": {
+    "url": "https://github.com/sohan004/npm-ragdesk/issues"
+  },
+  "keywords": [
+    "rag",
+    "chatbot",
+    "llm",
+    "openai",
+    "anthropic",
+    "bedrock",
+    "gemini",
+    "qdrant",
+    "pinecone",
+    "milvus",
+    "express"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "public",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.10"
+  },
+  "scripts": {
+    "build": "node scripts/check-assets.mjs && tsup",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "prepack": "node scripts/check-assets.mjs"
+  },
+  "dependencies": {
+    "busboy": "^1.6.0",
+    "mammoth": "^1.13.0",
+    "pdf-parse": "^2.4.5",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@anthropic-ai/sdk": ">=0.60.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.600.0",
+    "@pinecone-database/pinecone": ">=6.0.0",
+    "@qdrant/js-client-rest": "^1.12.0",
+    "@zilliz/milvus2-sdk-node": ">=2.5.0",
+    "openai": ">=5.0.0",
+    "@google/genai": ">=3.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@anthropic-ai/sdk": {
+      "optional": true
+    },
+    "@aws-sdk/client-bedrock-runtime": {
+      "optional": true
+    },
+    "@pinecone-database/pinecone": {
+      "optional": true
+    },
+    "@qdrant/js-client-rest": {
+      "optional": true
+    },
+    "@zilliz/milvus2-sdk-node": {
+      "optional": true
+    },
+    "openai": {
+      "optional": true
+    },
+    "@google/genai": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.11.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.1173.0",
+    "@google/genai": "^3.6.1",
+    "@pinecone-database/pinecone": "^9.2.0",
+    "@qdrant/js-client-rest": "^1.20.0",
+    "@types/busboy": "^1.5.5",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.10.0",
+    "@zilliz/milvus2-sdk-node": "^3.0.8",
+    "express": "^5.3.0",
+    "openai": "^7.62.0",
+    "tsup": "^9.0.0",
+    "typescript": "~6.0.3",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
+  }
+}

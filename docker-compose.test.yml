@@ -1,0 +1,23 @@
+# Local vector databases for integration tests. Not for production use.
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports: ['6333:6333']
+  pinecone:
+    image: ghcr.io/pinecone-io/pinecone-local:latest
+    environment:
+      PORT: '5080'
+      PINECONE_HOST: localhost
+    ports: ['5080-5090:5080-5090']
+  milvus:
+    image: milvusdb/milvus:v3.0.6
+    command: ['milvus', 'run', 'standalone']
+    environment:
+      ETCD_USE_EMBED: 'true'
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      COMMON_STORAGETYPE: local
+      DEPLOY_MODE: STANDALONE
+    volumes:
+      - ./scripts/milvus-embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+    ports: ['19530:19530', '9091:9091']
