@@ -18,6 +18,7 @@ export type { PublicWidgetConfig } from './config/public-config.js';
 export { ChatbotConfigError, ChatbotError } from './errors.js';
 export { createConsoleLogger, type LogLevel } from './logger.js';
 export { chunkText } from './ingestion/chunker.js';
+export type { TableContent, TextContent } from './ingestion/content.js';
 export { DEFAULT_SYSTEM_PROMPT } from './rag/prompt.js';
 export type { Citation } from './rag/prompt.js';
 export type { ChatEvent } from './rag/chat-service.js';

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, auth, type DocumentSummary, type SystemStatus } from './api';
 import { DocumentsTable, Uploader } from './components/Documents';
+import { PARSEABLE_EXTENSIONS } from './parse';
 import { Login } from './components/Login';
 import { Playground } from './components/Playground';
 import { ExternalCollections, StatusCards } from './components/StatusPanel';
@@ -115,7 +116,12 @@ export function App() {
               <>
                 <Uploader
                   maxBytes={status.limits.maxUploadBytes}
-                  accepted={status.limits.acceptedExtensions}
+                  accepted={PARSEABLE_EXTENSIONS.filter((e) =>
+                    [
+                      ...status.limits.acceptedExtensions,
+                      ...(status.limits.tableExtensions ?? []),
+                    ].includes(e),
+                  )}
                   onUploaded={(doc) => {
                     // Optimistic insert: some vector databases index asynchronously.
                     setDocuments((d) => [doc, ...d.filter((x) => x.docId !== doc.docId)]);

@@ -380,6 +380,7 @@ The greeting popup appears once, after `delayMs`, and only while the chat is clo
 | `ingestion.chunkSize` | `1000` | Characters per chunk. |
 | `ingestion.chunkOverlap` | `200` | Characters shared by consecutive chunks. |
 | `ingestion.embeddingBatchSize` | `64` | Chunks per embedding request. |
+| `ingestion.maxTableRows` | `20000` | Most data rows one CSV or XLSX upload may hold, across all its sheets. Every row is embedded, so this also caps embedding cost. |
 | `retrieval.mode` | `'per-source'` | `'per-source'` or `'global'`. See [Retrieval modes](#retrieval-modes). |
 | `retrieval.maxContextChunks` | – (6 in `global`) | `global` mode only: total chunks sent to the model. Ignored, with a startup warning, in `per-source` mode. |
 | `retrieval.maxContextChars` | `8000` | Safety limit for retrieved text in both modes (source tags are not counted). Trimmed fairly across collections. |
@@ -698,9 +699,15 @@ Paths are relative to where the middleware is mounted, with `apiBasePath` (defau
 | GET | `/api/status` | admin | System status and collection health. |
 | POST | `/api/status/refresh` | admin | Re-check external collections. |
 | GET | `/api/docs` | admin | `{ documents: [{ docId, fileName, chunkCount, createdAt }] }` |
-| POST | `/api/docs/upload` | admin | `multipart/form-data` with one `file` field. |
+| POST | `/api/docs/upload` | admin | `multipart/form-data` with one `file` field (PDF, DOCX, TXT, MD). The server reads the file. |
+| POST | `/api/docs/text` | admin | `{ fileName, text }`: text the client already read from a PDF, DOCX, TXT or MD file. The file itself is not sent. |
+| POST | `/api/docs/table` | admin | `{ fileName, sheets: [{ name, columns, rows }] }`: rows the client already read from a CSV or XLSX file. Cells are strings, numbers, booleans or `null`. |
 | DELETE | `/api/docs/:docId` | admin | Deletes all chunks of a document. |
 | POST | `/api/admin/chat` | admin | Same as `/api/chat`, with full citations (`score` and `snippet`). |
+
+The dashboard reads files in the browser and uses `/api/docs/text` and `/api/docs/table`, so files never reach the server. `/api/docs/upload` stays for scripts and other clients. For all three, the body may be at most `security.maxUploadBytes`; if you use `express.json()` before the middleware, its own `limit` (100 KB by default) applies first, so raise it for these routes.
+
+Table rows are stored so that a row is never split from its column names: each chunk starts with `Sheet: <name>`, and each row is a line such as `Row 3: Product: Kettle | Price: 49.5` (row numbers count data rows from 1, below the header; empty cells are left out). Search finds rows that match a question, so lookups work well; totals and counts over a whole table ("how many orders in March?") do not, because only the closest rows reach the model.
 
 Admin requests need credentials (`Authorization: Basic …` or your `authorize` hook) and, for `POST`/`DELETE`, the header `X-Chatbot-Request: 1`.
 
@@ -738,6 +745,10 @@ curl -N -X POST http://localhost:3000/api/chat \
 
 curl -u "$ADMIN_USER:$ADMIN_PASSWORD" -H 'X-Chatbot-Request: 1' \
   -F 'file=@./refunds.pdf' http://localhost:3000/api/docs/upload
+
+curl -u "$ADMIN_USER:$ADMIN_PASSWORD" -H 'X-Chatbot-Request: 1' -H 'Content-Type: application/json' \
+  -d '{"fileName":"stock.csv","sheets":[{"name":"","columns":["Product","Price"],"rows":[["Kettle",49.5]]}]}' \
+  http://localhost:3000/api/docs/table
 ```
 
 ## Using without Express
@@ -763,7 +774,7 @@ createServer(async (req, res) => {
 
 Express sub-path mounting works too: `app.use('/support', chatbot.middleware())` serves `/support/api/…` and `/support/chatbot-admin/`. If you use `express.json()` before the middleware, the parsed body is reused.
 
-Other methods: `await chatbot.ready()`, `await chatbot.getStatus()`, `await chatbot.listDocuments()`, `await chatbot.ingestFile({ fileName, mimeType, data })`, `await chatbot.deleteDocument(docId)`, `await chatbot.close()`.
+Other methods: `await chatbot.ready()`, `await chatbot.getStatus()`, `await chatbot.listDocuments()`, `await chatbot.ingestFile({ fileName, mimeType, data })`, `await chatbot.ingestText({ fileName, text })`, `await chatbot.ingestTable({ fileName, sheets })`, `await chatbot.deleteDocument(docId)`, `await chatbot.close()`.
 
 ## Custom adapters
 
@@ -805,7 +816,7 @@ createChatbot({
 - **CSRF**: admin routes refuse cross-origin requests (`Origin`, `Sec-Fetch-Site`) and require the custom `X-Chatbot-Request` header on state-changing calls. Browsers can't send that header cross-site without a CORS preflight, which admin routes never allow.
 - **CORS**: public routes echo only exact allowed origins. Same-origin requests are always allowed.
 - **Abuse limits**: per-IP rate limiting, body size, message length and history caps.
-- **Uploads**: extension, declared MIME type **and** file signature are checked (`%PDF-`, ZIP with `word/`, valid UTF-8 without NUL bytes). File names are sanitised. Partially ingested documents are rolled back on failure.
+- **Uploads**: for `/docs/upload`, extension, declared MIME type **and** file signature are checked (`%PDF-`, ZIP with `word/`, valid UTF-8 without NUL bytes). `/docs/text` and `/docs/table` receive no file, so there is no signature to check: the server treats their content as untrusted, checks its shape and size, requires a matching extension in `fileName`, and removes control characters and invalid UTF-16. File names are sanitised. Partially ingested documents are rolled back on failure.
 - **Prompt injection**: retrieved text is wrapped in delimiters, delimiter-like tags inside it are neutralised, and fixed rules after your system prompt tell the model to treat it as data. Clients can only send `user`/`assistant` history turns, never `system`. This reduces the risk but cannot remove it entirely; don't give the bot access to secrets, and review what you upload.
 - **XSS**: the widget and dashboard render model output with a Markdown renderer that escapes all HTML first and only emits a fixed set of tags. Links are limited to `http(s)` and `mailto`. The dashboard is served with a strict Content-Security-Policy, `X-Frame-Options: DENY` and `nosniff`.
 - **No secret exposure**: `/api/config` is built from an explicit allow-list. Error messages and logs are passed through a redaction filter.

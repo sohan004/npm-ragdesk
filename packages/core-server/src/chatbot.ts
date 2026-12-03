@@ -6,6 +6,11 @@ import { resolveConfig, type ChatbotConfig, type ResolvedChatbotConfig } from '.
 import { ChatbotConfigError, ChatbotError, errorMessage } from './errors.js';
 import { createRequestHandler, type NextFunction } from './http/router.js';
 import { ACCEPTED_EXTENSIONS } from './ingestion/file-types.js';
+import {
+  TABLE_ACCEPTED_EXTENSIONS,
+  type TableContent,
+  type TextContent,
+} from './ingestion/content.js';
 import { IngestionService, Semaphore, type UploadedFile } from './ingestion/ingest.js';
 import { createConsoleLogger } from './logger.js';
 import { ChatService, type ChatEvent, type ChatInput } from './rag/chat-service.js';
@@ -58,7 +63,15 @@ export interface ChatbotStatus {
     error?: string;
   };
   externalCollections: ExternalCollectionStatus[];
-  limits: { maxUploadBytes: number; acceptedExtensions: string[]; maxMessageLength: number };
+  limits: {
+    maxUploadBytes: number;
+    /** Files `POST /docs/upload` takes, and whose text `POST /docs/text` takes. */
+    acceptedExtensions: string[];
+    /** Files whose rows `POST /docs/table` takes. */
+    tableExtensions: string[];
+    maxTableRows: number;
+    maxMessageLength: number;
+  };
 }
 
 export class Chatbot {
@@ -460,6 +473,8 @@ export class Chatbot {
       limits: {
         maxUploadBytes: cfg.security.maxUploadBytes,
         acceptedExtensions: ACCEPTED_EXTENSIONS,
+        tableExtensions: TABLE_ACCEPTED_EXTENSIONS,
+        maxTableRows: cfg.ingestion.maxTableRows,
         maxMessageLength: cfg.security.maxMessageLength,
       },
     };
@@ -498,6 +513,18 @@ export class Chatbot {
   async ingestFile(file: UploadedFile): Promise<DocumentSummary> {
     const rt = await this.requireRuntime();
     return this.ingestLimiter.run(() => rt.ingestion.ingest(file));
+  }
+
+  /** Stores text a client extracted from a PDF, DOCX, TXT or MD file itself. */
+  async ingestText(content: TextContent): Promise<DocumentSummary> {
+    const rt = await this.requireRuntime();
+    return this.ingestLimiter.run(() => rt.ingestion.ingestText(content));
+  }
+
+  /** Stores rows a client read from a CSV or XLSX file itself. */
+  async ingestTable(content: TableContent): Promise<DocumentSummary> {
+    const rt = await this.requireRuntime();
+    return this.ingestLimiter.run(() => rt.ingestion.ingestTable(content));
   }
 
   async deleteDocument(docId: string): Promise<number> {

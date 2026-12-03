@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { api, formatBytes, formatDate, type DocumentSummary } from '../api';
+import { extensionOf, parseFile } from '../parse';
 import { Button, Card, ErrorNote } from './ui';
 
 interface UploadItem {
   id: string;
   name: string;
   size: number;
-  state: 'queued' | 'uploading' | 'processing' | 'done' | 'error';
+  state: 'queued' | 'reading' | 'uploading' | 'processing' | 'done' | 'error';
   progress: number;
   message?: string;
 }
@@ -34,9 +35,12 @@ export function Uploader({
     running.current = true;
     while (queue.current.length) {
       const { item, file } = queue.current.shift()!;
-      update(item.id, { state: 'uploading' });
+      update(item.id, { state: 'reading' });
       try {
-        const doc = await api.upload(file, (p) =>
+        // The file is read here; only its text or rows go to the server.
+        const content = await parseFile(file);
+        update(item.id, { state: 'uploading' });
+        const doc = await api.sendContent(content, maxBytes, (p) =>
           update(item.id, { progress: p, state: p >= 1 ? 'processing' : 'uploading' }),
         );
         update(item.id, {
@@ -55,7 +59,7 @@ export function Uploader({
   const addFiles = (files: FileList | File[]) => {
     const next: UploadItem[] = [];
     for (const file of Array.from(files)) {
-      const ext = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`;
+      const ext = extensionOf(file.name);
       const item: UploadItem = {
         id: crypto.randomUUID(),
         name: file.name,
@@ -118,7 +122,7 @@ export function Uploader({
         </svg>
         <p className="font-medium">Drag and drop files, or click to browse</p>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          PDF, DOCX, TXT or MD · up to {formatBytes(maxBytes)} each
+          PDF, DOCX, TXT, MD, CSV or XLSX · up to {formatBytes(maxBytes)} each
         </p>
         <input
           ref={input}
@@ -152,16 +156,17 @@ export function Uploader({
                         : 'text-slate-500'
                   }`}
                 >
+                  {i.state === 'reading' && 'Reading file…'}
                   {i.state === 'uploading' && `Uploading ${Math.round(i.progress * 100)}%`}
                   {i.state === 'processing' && 'Processing…'}
                   {i.state === 'queued' && 'Queued'}
                   {(i.state === 'done' || i.state === 'error') && i.message}
                 </span>
               </div>
-              {(i.state === 'uploading' || i.state === 'processing') && (
+              {(i.state === 'reading' || i.state === 'uploading' || i.state === 'processing') && (
                 <div className="mt-2 h-1.5 overflow-hidden rounded bg-slate-200 dark:bg-slate-800">
                   <div
-                    className={`h-full bg-indigo-500 transition-all ${i.state === 'processing' ? 'animate-pulse' : ''}`}
+                    className={`h-full bg-indigo-500 transition-all ${i.state === 'uploading' ? '' : 'animate-pulse'}`}
                     style={{ width: `${Math.max(5, i.progress * 100)}%` }}
                   />
                 </div>

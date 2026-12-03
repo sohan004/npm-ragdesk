@@ -1,4 +1,5 @@
 import { streamChat, type ChatSource, type StreamHandlers } from '@chatbot/widget-ui/sse';
+import type { ParsedFile } from './parse';
 
 export type { ChatSource };
 
@@ -35,7 +36,14 @@ export interface SystemStatus {
     error?: string;
   };
   externalCollections: ExternalCollectionStatus[];
-  limits: { maxUploadBytes: number; acceptedExtensions: string[]; maxMessageLength: number };
+  limits: {
+    maxUploadBytes: number;
+    acceptedExtensions: string[];
+    /** Missing from servers older than the CSV and XLSX support. */
+    tableExtensions?: string[];
+    maxTableRows?: number;
+    maxMessageLength: number;
+  };
 }
 
 export interface DocumentSummary {
@@ -124,30 +132,26 @@ export const api = {
       method: 'DELETE',
     }),
 
-  /** Uploads with progress reporting (fetch has no upload progress events). */
-  upload(file: File, onProgress: (fraction: number) => void): Promise<DocumentSummary> {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', `${apiBase()}/docs/upload`);
-      xhr.withCredentials = true;
-      for (const [k, v] of Object.entries(headers())) xhr.setRequestHeader(k, v);
-      xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-      xhr.onerror = () => reject(new ApiError(0, 'Network error during upload.'));
-      xhr.onload = () => {
-        let body: { document?: DocumentSummary; error?: { message?: string } } = {};
-        try {
-          body = JSON.parse(xhr.responseText) as typeof body;
-        } catch {
-          /* ignore */
-        }
-        if (xhr.status >= 200 && xhr.status < 300 && body.document) resolve(body.document);
-        else
-          reject(new ApiError(xhr.status, body.error?.message ?? `Upload failed (${xhr.status})`));
-      };
-      const form = new FormData();
-      form.append('file', file, file.name);
-      xhr.send(form);
-    });
+  /**
+   * Sends the text or rows read from a file in the browser (the file itself is not sent),
+   * with progress reporting (fetch has no upload progress events).
+   */
+  sendContent(
+    content: ParsedFile,
+    maxBytes: number,
+    onProgress: (fraction: number) => void,
+  ): Promise<DocumentSummary> {
+    const { kind, ...payload } = content;
+    const body = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    if (body.size > maxBytes) {
+      return Promise.reject(
+        new ApiError(
+          413,
+          `The content read from this file is larger than ${formatBytes(maxBytes)}.`,
+        ),
+      );
+    }
+    return send(`/docs/${kind}`, body, onProgress);
   },
 
   chat(
@@ -163,6 +167,33 @@ export const api = {
     });
   },
 };
+
+function send(
+  path: string,
+  body: Blob,
+  onProgress: (fraction: number) => void,
+): Promise<DocumentSummary> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${apiBase()}${path}`);
+    xhr.withCredentials = true;
+    for (const [k, v] of Object.entries(headers({ 'Content-Type': 'application/json' })))
+      xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onerror = () => reject(new ApiError(0, 'Network error during upload.'));
+    xhr.onload = () => {
+      let res: { document?: DocumentSummary; error?: { message?: string } } = {};
+      try {
+        res = JSON.parse(xhr.responseText) as typeof res;
+      } catch {
+        /* ignore */
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && res.document) resolve(res.document);
+      else reject(new ApiError(xhr.status, res.error?.message ?? `Upload failed (${xhr.status})`));
+    };
+    xhr.send(body);
+  });
+}
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

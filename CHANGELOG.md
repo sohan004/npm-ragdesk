@@ -2,6 +2,13 @@
 
 All notable changes to `rag-ai-chatbot` are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Dashboard: files are now read in the browser, and only their text or rows are sent to the server. PDF (pdf.js), DOCX (mammoth), TXT and MD go to the new `POST /docs/text`. Each parser loads only when a file of its type is first dropped, so the dashboard's main script grew by about 7 KB.
+- CSV and XLSX uploads (dashboard and the new `POST /docs/table`). Every sheet with data is stored; its first row with data is the header. Rows are chunked so that a row is never split from its column names. New `ingestion.maxTableRows` (default 20,000). CSV values stay text, so codes such as `007` keep their leading zeros.
+- New `chatbot.ingestText()` and `chatbot.ingestTable()`, and the `TextContent` and `TableContent` types. `/api/status` `limits` gains `tableExtensions` and `maxTableRows`.
+- `POST /docs/upload` and `chatbot.ingestFile()` are unchanged.
+
 ## 0.2.0 (2 December 2026)
 
 - Widget: the chat panel can be resized by dragging its inner edge (the left edge, or the right edge when the widget sits in a left corner). Width runs from 320 px to 720 px, always leaving 40 px free beside the panel. Double-click the edge to go back to the default 380 px. The handle is a focusable `separator`: arrow keys resize (Shift for bigger steps), Home and End go to the smallest and largest width, and Enter resets. The chosen width is kept in the visitor's `localStorage`. There is no handle on phones or in app mode, where the panel is full screen.

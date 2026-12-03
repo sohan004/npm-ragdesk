@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
 import type { Chatbot } from '../chatbot.js';
 import { ChatbotError, errorMessage } from '../errors.js';
+import { parseBody, tableContentBody, textContentBody } from '../ingestion/content.js';
 import type { Citation } from '../rag/prompt.js';
 import { verifyBasicAuth } from '../security/basic-auth.js';
 import { getClientIp } from '../security/client-ip.js';
@@ -523,6 +524,17 @@ export function createRequestHandler(
         if (!(await requireAdmin(req, res, true))) return true;
         const file = await readSingleFile(req, sec.maxUploadBytes);
         sendJson(res, 201, { document: await bot.ingestFile(file) });
+        return true;
+      }
+      if (route === '/docs/text' || route === '/docs/table') {
+        if (method !== 'POST') return methodNotAllowed(res, 'POST');
+        if (!(await requireAdmin(req, res, true))) return true;
+        const body = await readJsonBody(req, sec.maxUploadBytes);
+        const document =
+          route === '/docs/text'
+            ? await bot.ingestText(parseBody(textContentBody, body))
+            : await bot.ingestTable(parseBody(tableContentBody, body));
+        sendJson(res, 201, { document });
         return true;
       }
       const docMatch = /^\/docs\/([^/]+)$/.exec(route);
