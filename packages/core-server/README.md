@@ -4,7 +4,7 @@ A self-hosted RAG (retrieval-augmented generation) chatbot SDK for any Node.js b
 
 - **Pluggable LLMs**: OpenAI, Anthropic, Google Gemini and AWS Bedrock (or your own adapter).
 - **Pluggable vector databases**: Qdrant, Pinecone and Milvus (or your own adapter).
-- **A package-managed document collection** (`chatbot_managed_docs`), created automatically on startup, that you fill by uploading PDF, DOCX, TXT and MD files.
+- **A package-managed document collection** (`chatbot_managed_docs`), created automatically on startup, that you fill by uploading PDF, DOCX, TXT, MD, CSV, XLSX and SQL dump files.
 - **Read-only external collections**: your existing vector collections, searched in parallel with the managed one.
 - **A built-in admin dashboard** at `/chatbot-admin` for uploads, document management, status and a test playground.
 - **An embeddable chat widget**: one `<script>` tag, rendered in a Shadow DOM so your site's CSS can't break it.
@@ -380,7 +380,7 @@ The greeting popup appears once, after `delayMs`, and only while the chat is clo
 | `ingestion.chunkSize` | `1000` | Characters per chunk. |
 | `ingestion.chunkOverlap` | `200` | Characters shared by consecutive chunks. |
 | `ingestion.embeddingBatchSize` | `64` | Chunks per embedding request. |
-| `ingestion.maxTableRows` | `20000` | Most data rows one CSV or XLSX upload may hold, across all its sheets. Every row is embedded, so this also caps embedding cost. |
+| `ingestion.maxTableRows` | `20000` | Most data rows one CSV, XLSX or SQL dump upload may hold, across all its sheets or tables. Every row is embedded, so this also caps embedding cost. |
 | `retrieval.mode` | `'per-source'` | `'per-source'` or `'global'`. See [Retrieval modes](#retrieval-modes). |
 | `retrieval.maxContextChunks` | – (6 in `global`) | `global` mode only: total chunks sent to the model. Ignored, with a startup warning, in `per-source` mode. |
 | `retrieval.maxContextChars` | `8000` | Safety limit for retrieved text in both modes (source tags are not counted). Trimmed fairly across collections. |
@@ -701,13 +701,15 @@ Paths are relative to where the middleware is mounted, with `apiBasePath` (defau
 | GET | `/api/docs` | admin | `{ documents: [{ docId, fileName, chunkCount, createdAt }] }` |
 | POST | `/api/docs/upload` | admin | `multipart/form-data` with one `file` field (PDF, DOCX, TXT, MD). The server reads the file. |
 | POST | `/api/docs/text` | admin | `{ fileName, text }`: text the client already read from a PDF, DOCX, TXT or MD file. The file itself is not sent. |
-| POST | `/api/docs/table` | admin | `{ fileName, sheets: [{ name, columns, rows }] }`: rows the client already read from a CSV or XLSX file. Cells are strings, numbers, booleans or `null`. |
+| POST | `/api/docs/table` | admin | `{ fileName, sheets: [{ name, columns, rows }] }`: rows the client already read from a CSV, XLSX or SQL dump file (`fileName` ends in `.csv`, `.xlsx` or `.sql`). Cells are strings, numbers, booleans or `null`. |
 | DELETE | `/api/docs/:docId` | admin | Deletes all chunks of a document. |
 | POST | `/api/admin/chat` | admin | Same as `/api/chat`, with full citations (`score` and `snippet`). |
 
 The dashboard reads files in the browser and uses `/api/docs/text` and `/api/docs/table`, so files never reach the server. `/api/docs/upload` stays for scripts and other clients. For all three, the body may be at most `security.maxUploadBytes`; if you use `express.json()` before the middleware, its own `limit` (100 KB by default) applies first, so raise it for these routes.
 
 Table rows are stored so that a row is never split from its column names: each chunk starts with `Sheet: <name>`, and each row is a line such as `Row 3: Product: Kettle | Price: 49.5` (row numbers count data rows from 1, below the header; empty cells are left out). Search finds rows that match a question, so lookups work well; totals and counts over a whole table ("how many orders in March?") do not, because only the closest rows reach the model.
+
+SQL dumps: the dashboard reads `.sql` files written by `mysqldump` (MySQL, MariaDB) or `pg_dump` in plain format (PostgreSQL). Nothing in the file is run. Each table with rows becomes one sheet named after the table (PostgreSQL's `public.` schema is left out); columns come from `CREATE TABLE` or the `INSERT` column list, and rows from `INSERT`/`REPLACE ... VALUES` and `COPY ... FROM stdin` (text format only). Values that are not plain literals, such as `now()` or `ARRAY[...]`, are kept as their SQL text; binary values are left out. Before upload the dashboard asks which tables and columns to index. Anything indexed can be quoted to chat visitors, so leave out personal data and secrets, and anonymise production dumps first. Custom-format `pg_dump` archives (`-Fc`) are not SQL text: convert them with `pg_restore -f dump.sql` first.
 
 Admin requests need credentials (`Authorization: Basic …` or your `authorize` hook) and, for `POST`/`DELETE`, the header `X-Chatbot-Request: 1`.
 

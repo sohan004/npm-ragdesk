@@ -1,15 +1,91 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { api, formatBytes, formatDate, type DocumentSummary } from '../api';
-import { extensionOf, parseFile } from '../parse';
+import { extensionOf, parseFile, type Sheet } from '../parse';
+import { applySelection, columnLabel, defaultSelection, type SheetSelection } from '../select';
 import { Button, Card, ErrorNote } from './ui';
 
 interface UploadItem {
   id: string;
   name: string;
   size: number;
-  state: 'queued' | 'reading' | 'uploading' | 'processing' | 'done' | 'error';
+  state: 'queued' | 'reading' | 'review' | 'uploading' | 'processing' | 'done' | 'error';
   progress: number;
   message?: string;
+  sheets?: Sheet[];
+}
+
+function TableReview({
+  sheets,
+  onDone,
+}: {
+  sheets: Sheet[];
+  onDone: (chosen: Sheet[] | null) => void;
+}) {
+  const [selection, setSelection] = useState<SheetSelection[]>(() => defaultSelection(sheets));
+  const chosen = applySelection(sheets, selection);
+  const rowCount = chosen.reduce((n, s) => n + s.rows.length, 0);
+
+  const toggle = (i: number, column?: number) =>
+    setSelection((sel) =>
+      sel.map((s, k) => {
+        if (k !== i) return s;
+        if (column === undefined) return { ...s, include: !s.include };
+        return { ...s, columns: s.columns.map((c, j) => (j === column ? !c : c)) };
+      }),
+    );
+
+  return (
+    <div className="mt-3 space-y-3">
+      <p className="text-xs text-slate-600 dark:text-slate-400">
+        Choose what to index. Chat visitors can be shown anything indexed, so leave out personal and
+        secret data. Tables and columns that look like passwords, tokens or sessions start unticked.
+      </p>
+      <ul className="max-h-80 space-y-2 overflow-y-auto pr-1">
+        {sheets.map((sheet, i) => (
+          <li key={i} className="rounded-md bg-slate-50 p-2 dark:bg-slate-800/60">
+            <label className="flex items-center gap-2 font-medium">
+              <input type="checkbox" checked={selection[i]!.include} onChange={() => toggle(i)} />
+              <span className="truncate" title={sheet.name}>
+                {sheet.name || `Table ${i + 1}`}
+              </span>
+              <span className="shrink-0 text-xs font-normal text-slate-500">
+                {sheet.rows.length} {sheet.rows.length === 1 ? 'row' : 'rows'}
+              </span>
+            </label>
+            <fieldset
+              disabled={!selection[i]!.include}
+              className="mt-1 flex flex-wrap gap-x-3 gap-y-1 pl-6 text-xs disabled:opacity-50"
+            >
+              <legend className="sr-only">Columns of {sheet.name || `table ${i + 1}`}</legend>
+              {sheet.columns.map((column, j) => (
+                <label key={j} className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={selection[i]!.columns[j]}
+                    onChange={() => toggle(i, j)}
+                  />
+                  {columnLabel(column, j)}
+                </label>
+              ))}
+            </fieldset>
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-center justify-end gap-2">
+        <Button variant="ghost" className="text-xs" onClick={() => onDone(null)}>
+          Cancel
+        </Button>
+        <Button
+          variant="primary"
+          className="text-xs"
+          disabled={rowCount === 0}
+          onClick={() => onDone(chosen)}
+        >
+          {rowCount === 0 ? 'Nothing selected' : `Index ${rowCount} rows`}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function Uploader({
@@ -26,6 +102,7 @@ export function Uploader({
   const input = useRef<HTMLInputElement>(null);
   const queue = useRef<Array<{ item: UploadItem; file: File }>>([]);
   const running = useRef(false);
+  const reviews = useRef(new Map<string, (chosen: Sheet[] | null) => void>());
 
   const update = (id: string, patch: Partial<UploadItem>) =>
     setItems((list) => list.map((i) => (i.id === id ? { ...i, ...patch } : i)));
@@ -37,8 +114,21 @@ export function Uploader({
       const { item, file } = queue.current.shift()!;
       update(item.id, { state: 'reading' });
       try {
-        // The file is read here; only its text or rows go to the server.
-        const content = await parseFile(file);
+        let content = await parseFile(file);
+        if (content.kind === 'table' && extensionOf(file.name) === '.sql') {
+          const { sheets } = content;
+          const chosen = await new Promise<Sheet[] | null>((resolve) => {
+            reviews.current.set(item.id, resolve);
+            update(item.id, { state: 'review', sheets });
+          });
+          reviews.current.delete(item.id);
+          update(item.id, { sheets: undefined });
+          if (!chosen) {
+            update(item.id, { state: 'error', message: 'Cancelled' });
+            continue;
+          }
+          content = { ...content, sheets: chosen };
+        }
         update(item.id, { state: 'uploading' });
         const doc = await api.sendContent(content, maxBytes, (p) =>
           update(item.id, { progress: p, state: p >= 1 ? 'processing' : 'uploading' }),
@@ -74,7 +164,7 @@ export function Uploader({
       else queue.current.push({ item, file });
       next.push(item);
     }
-    setItems((list) => [...next, ...list].slice(0, 20));
+    setItems((list) => [...next, ...list].filter((x, k) => k < 20 || x.state === 'review'));
     void pump();
   };
 
@@ -122,7 +212,7 @@ export function Uploader({
         </svg>
         <p className="font-medium">Drag and drop files, or click to browse</p>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          PDF, DOCX, TXT, MD, CSV or XLSX · up to {formatBytes(maxBytes)} each
+          PDF, DOCX, TXT, MD, CSV, XLSX or SQL dump · up to {formatBytes(maxBytes)} each
         </p>
         <input
           ref={input}
@@ -157,12 +247,16 @@ export function Uploader({
                   }`}
                 >
                   {i.state === 'reading' && 'Reading file…'}
+                  {i.state === 'review' && 'Choose tables'}
                   {i.state === 'uploading' && `Uploading ${Math.round(i.progress * 100)}%`}
                   {i.state === 'processing' && 'Processing…'}
                   {i.state === 'queued' && 'Queued'}
                   {(i.state === 'done' || i.state === 'error') && i.message}
                 </span>
               </div>
+              {i.state === 'review' && i.sheets && (
+                <TableReview sheets={i.sheets} onDone={(c) => reviews.current.get(i.id)?.(c)} />
+              )}
               {(i.state === 'reading' || i.state === 'uploading' || i.state === 'processing') && (
                 <div className="mt-2 h-1.5 overflow-hidden rounded bg-slate-200 dark:bg-slate-800">
                   <div

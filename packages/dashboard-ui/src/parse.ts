@@ -25,6 +25,7 @@ export const PARSEABLE_EXTENSIONS = [
   '.markdown',
   '.csv',
   '.xlsx',
+  '.sql',
 ];
 
 export class ParseError extends Error {}
@@ -50,6 +51,8 @@ export async function parseFile(file: File): Promise<ParsedFile> {
       return { kind: 'table', fileName: file.name, sheets: await readCsv(file) };
     case '.xlsx':
       return { kind: 'table', fileName: file.name, sheets: await readXlsx(file) };
+    case '.sql':
+      return { kind: 'table', fileName: file.name, sheets: await readSql(file) };
     default:
       throw new ParseError('Unsupported file type');
   }
@@ -125,6 +128,11 @@ async function readXlsx(file: File): Promise<Sheet[]> {
   return toSheets(
     sheets.map((s) => ({ name: s.sheet, data: s.data.map((row) => row.map(fromExcel)) })),
   );
+}
+
+async function readSql(file: File): Promise<Sheet[]> {
+  const { parseSqlDump } = await import('./sql');
+  return parseSqlDump(await readUtf8(file));
 }
 
 function fromExcel(value: string | number | boolean | Date | null): Cell {

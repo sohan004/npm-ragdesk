@@ -78,7 +78,7 @@ export class IngestionService {
   }
 
   /**
-   * Embeds and stores rows a client already read from a CSV or XLSX file, keeping each row
+   * Embeds and stores rows a client already read from a CSV, XLSX or SQL dump file, keeping each row
    * together with its column names.
    */
   async ingestTable(content: TableContent): Promise<DocumentSummary> {

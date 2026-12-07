@@ -174,11 +174,24 @@ describe('POST /docs/text and /docs/table', () => {
     expect(lastMessage(llm.lastRequest!)).toContain('Product: Kettle | Price: 49.5 | Stock: 12');
   });
 
+  it('stores tables read from a SQL dump', async () => {
+    const res = await post('table', {
+      fileName: 'shop.sql',
+      sheets: [{ name: 'products', columns: ['name', 'price'], rows: [['Radio', 20]] }],
+    });
+    expect(res.status).toBe(201);
+    const { document } = (await res.json()) as { document: { fileName: string } };
+    expect(document.fileName).toBe('shop.sql');
+  });
+
   it('reports the new limits in the status', async () => {
     const status = (await (await fetch(`${url}/api/status`, { headers: ADMIN })).json()) as {
       limits: { tableExtensions: string[]; maxTableRows: number };
     };
-    expect(status.limits).toMatchObject({ tableExtensions: ['.csv', '.xlsx'], maxTableRows: 50 });
+    expect(status.limits).toMatchObject({
+      tableExtensions: ['.csv', '.xlsx', '.sql'],
+      maxTableRows: 50,
+    });
   });
 
   it('rejects requests without admin credentials or the CSRF header', async () => {

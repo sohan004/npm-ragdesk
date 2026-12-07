@@ -395,7 +395,7 @@ const ingestionSchema = z
     chunkSize: z.number().int().min(100).max(8000).default(1000),
     chunkOverlap: z.number().int().min(0).max(4000).default(200),
     embeddingBatchSize: z.number().int().min(1).max(2048).default(64),
-    /** Most data rows one CSV or XLSX upload may hold, across all its sheets. Each row is embedded. */
+    /** Most data rows one CSV, XLSX or SQL upload may hold, across all its sheets. Each row is embedded. */
     maxTableRows: z.number().int().min(1).max(1_000_000).default(20_000),
   })
   .prefault({})

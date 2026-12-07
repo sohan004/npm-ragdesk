@@ -8,6 +8,7 @@ All notable changes to `rag-ai-chatbot` are documented here. This project follow
 - CSV and XLSX uploads (dashboard and the new `POST /docs/table`). Every sheet with data is stored; its first row with data is the header. Rows are chunked so that a row is never split from its column names. New `ingestion.maxTableRows` (default 20,000). CSV values stay text, so codes such as `007` keep their leading zeros.
 - New `chatbot.ingestText()` and `chatbot.ingestTable()`, and the `TextContent` and `TableContent` types. `/api/status` `limits` gains `tableExtensions` and `maxTableRows`.
 - `POST /docs/upload` and `chatbot.ingestFile()` are unchanged.
+- Dashboard: SQL dump uploads (`.sql`) from `mysqldump` (MySQL, MariaDB) or `pg_dump` (PostgreSQL, plain format). The dump is read in the browser and never run: columns come from `CREATE TABLE` or an `INSERT` column list, and rows from `INSERT`/`REPLACE ... VALUES` and `COPY ... FROM stdin`. Each table with rows becomes one sheet of a `POST /docs/table` request, so all rows count towards `ingestion.maxTableRows`. Before upload, the dashboard lists every table and column to choose what to index; tables and columns whose names look like passwords, tokens, hashes or sessions start unticked. Binary values (`_binary`, `0x...`, `X'...'`) are left out. The SQL reader loads only when a `.sql` file is first dropped (about 3.7 KB gzipped). `/api/status` `tableExtensions` now includes `.sql`.
 
 ## 0.2.0 (2 December 2026)
 

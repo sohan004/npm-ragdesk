@@ -8,9 +8,9 @@ import { detectFileType, type SupportedFileType } from './file-types.js';
  * The server cannot check a file signature here: everything below treats the content as untrusted.
  */
 
-export type TableFileType = 'csv' | 'xlsx';
+export type TableFileType = 'csv' | 'xlsx' | 'sql';
 
-const TABLE_EXTENSIONS: Record<string, TableFileType> = { csv: 'csv', xlsx: 'xlsx' };
+const TABLE_EXTENSIONS: Record<string, TableFileType> = { csv: 'csv', xlsx: 'xlsx', sql: 'sql' };
 export const TABLE_ACCEPTED_EXTENSIONS = Object.keys(TABLE_EXTENSIONS).map((e) => `.${e}`);
 
 export const MAX_TABLE_COLUMNS = 500;
@@ -77,7 +77,7 @@ export function tableFileType(name: string): TableFileType {
     throw new ChatbotError(
       415,
       'unsupported_file_type',
-      'Unsupported file type. Allowed: CSV, XLSX.',
+      'Unsupported file type. Allowed: CSV, XLSX, SQL.',
     );
   return type;
 }

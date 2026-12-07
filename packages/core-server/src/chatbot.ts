@@ -521,7 +521,7 @@ export class Chatbot {
     return this.ingestLimiter.run(() => rt.ingestion.ingestText(content));
   }
 
-  /** Stores rows a client read from a CSV or XLSX file itself. */
+  /** Stores rows a client read from a CSV, XLSX or SQL dump file itself. */
   async ingestTable(content: TableContent): Promise<DocumentSummary> {
     const rt = await this.requireRuntime();
     return this.ingestLimiter.run(() => rt.ingestion.ingestTable(content));
